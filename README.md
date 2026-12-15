@@ -46,14 +46,16 @@ Schema, Row Level Security, triggers, seeds and Storage policies all live in `su
 - There are no "down" migrations; see [Backup and rollback](#backup-and-rollback).
 
 ## First admin bootstrap
-There is no public sign-up, so the first admin is created once by hand.
-1. Supabase dashboard → Authentication → Users → **Invite user** with the owner's real email. They accept the invite and set their own password. (Locally you can use "Add user" with auto-confirm instead.)
-2. In the SQL editor, using that user's id (placeholder values shown):
+There is no public sign-up, so the first admin is created once by hand. **Create the profile before the user opens any email link**: the app signs out anyone who has no active profile, so an invite opened first just lands on the sign-in page.
+1. Check Authentication → URL Configuration first: Site URL = the production URL, and `<site>/reset-password` is in Redirect URLs (otherwise links fall back to the Site URL root).
+2. Supabase dashboard → Authentication → Users → **Invite user** with the owner's real email. Do not open the email yet. (Locally you can use "Add user" with auto-confirm instead.)
+3. In the SQL editor, using that user's UID from the Users list (placeholder values shown):
    ```sql
    insert into public.profiles (id, username, display_name, role)
    values ('<auth-user-uuid>', 'owner', 'Owner Name', 'admin');
    ```
-3. Sign in with that username. Every other user is invited from the **Users** page; admins never type or see anyone's password.
+4. Open the invite email and follow the link. A dashboard invite lands on the Site URL; if it does not show "Choose a password", go to `<site>/forgot-password`, enter the username, and use the reset email, which goes to `/reset-password`. (Reset emails are only sent once the address is confirmed, which opening the invite link does.)
+5. Sign in with that username. Every other user is invited from the **Users** page, which sends them straight to `/reset-password`; admins never type or see anyone's password.
 
 ## Hosted Supabase setup
 1. Create a project; note the **Project URL** and **anon key** (public) and keep the **service-role key** private.
