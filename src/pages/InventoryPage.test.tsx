@@ -1,0 +1,172 @@
+import { screen, waitFor, within } from '@testing-library/react'
+import userEvent from '@testing-library/user-event'
+import { beforeEach, describe, expect, it, vi } from 'vitest'
+import { adminProfile, fakeAuth, renderWithAuth, staffProfile } from '../test/utils'
+import { InventoryPage } from './InventoryPage'
+
+// Fixture values are test data, not business data.
+const db = vi.hoisted(() => ({
+  data: {} as Record<string, Record<string, unknown>[]>,
+  writes: [] as { kind: string; table: string; values: unknown }[],
+  writeError: null as null | { code?: string; message?: string; hint?: string },
+}))
+vi.mock('../lib/supabase', () => ({
+  getSupabase: () => ({
+    from: (table: string) => {
+      const q = { order: () => q, limit: () => q, single: async () => ({ data: { currency_code: 'LKR', currency_minor_digits: 2, margin_percent: '30', timezone: 'Asia/Colombo' }, error: null }),
+        then: (f: (v: unknown) => unknown) => Promise.resolve({ data: db.data[table] ?? [], error: null }).then(f) }
+      return {
+        select: () => q,
+        insert: async (values: unknown) => { db.writes.push({ kind: 'insert', table, values }); return { error: db.writeError } },
+        upsert: async (values: unknown) => { db.writes.push({ kind: 'upsert', table, values }); return { error: db.writeError } },
+      }
+    },
+  }),
+}))
+
+beforeEach(() => {
+  db.writes = []; db.writeError = null
+  db.data = {
+    products: [{ id: 'p1', name: 'Prod A' }], product_variants: [{ id: 'v1', product_id: 'p1', name: 'Type X', archived_at: null }],
+    sizes: [{ id: 'z1', variant_id: 'v1', label: 'M', archived_at: null }], colors: [{ id: 'c1', name: 'Sand', archived_at: null }],
+    gsm_options: [{ id: 'g1', label: '190', archived_at: null }], fabrics: [{ id: 'f1', name: 'Cotton', archived_at: null }],
+    print_types: [{ id: 'pt1', name: 'DTF', is_none: false, archived_at: null }], print_sizes: [{ id: 'ps1', print_type_id: 'pt1', name: 'A4', archived_at: null }],
+    packing_items: [{ id: 'k1', name: 'Bag', archived_at: null }, { id: 'k2', name: 'Tag', archived_at: null }],
+    suppliers: [{ id: 's1', name: 'Supplier A', supplies_products: false, supplies_prints: false, supplies_packing: true, archived_at: null }, { id: 's2', name: 'Supplier B', supplies_products: true, supplies_prints: false, supplies_packing: false, archived_at: null }],
+    stock_levels: [
+      { stock_key: 'packing::::::::k1', kind: 'packing', packing_item_id: 'k1', received: '10', adjusted: '5', used: '12', on_hand: '3' },
+      { stock_key: 'blank:v1:c1:g1:f1:z1:::', kind: 'blank', product_id: 'p1', variant_id: 'v1', color_id: 'c1', gsm_id: 'g1', fabric_id: 'f1', size_id: 'z1', received: '2', adjusted: '0', used: '3', on_hand: '-1' },
+    ],
+    stock_alerts: [{ stock_key: 'packing::::::::k1', min_qty: 5 }],
+    stock_movements: [{ id: 'm1', kind: 'packing', movement_type: 'receipt', moved_on: '2026-12-10', quantity: '10', supplier_id: 's1', unit_cost_minor: '150', reason: null, note: 'First box', packing_item_id: 'k1' }],
+  }
+})
+const admin = () => fakeAuth({ status: 'signedIn', profile: adminProfile })
+const staff = () => fakeAuth({ status: 'signedIn', profile: staffProfile })
+const tab = (n: string) => userEvent.click(screen.getByRole('button', { name: n }))
+
+describe('InventoryPage', () => {
+  it('lists packing stock with every active item (even with no stock), flags low stock, and shows how on hand adds up', async () => {
+    renderWithAuth(<InventoryPage />, staff())
+    const bag = (await screen.findByRole('rowheader', { name: 'Bag' })).closest('tr')!
+    expect(bag).toHaveTextContent('10')           // received
+    expect(bag).toHaveTextContent('12')           // used
+    expect(within(bag).getByText('3').closest('td')).toHaveTextContent('Low')    // 3 <= alert 5
+    expect(screen.getByRole('rowheader', { name: 'Tag' }).closest('tr')).toHaveTextContent('0')   // no movements yet
+  })
+
+  it('opened from the dashboard (?kind=packing&low=1) it lists only short or low lines, and "Show all lines" restores the rest', async () => {
+    renderWithAuth(<InventoryPage />, staff(), '/inventory?kind=packing&low=1')
+    expect(await screen.findByRole('rowheader', { name: 'Bag' })).toBeInTheDocument()
+    expect(screen.queryByRole('rowheader', { name: 'Tag' })).not.toBeInTheDocument()      // Tag: nothing on hand but no alert, so not low
+    await userEvent.click(screen.getByRole('button', { name: 'Show all lines' }))
+    expect(await screen.findByRole('rowheader', { name: 'Tag' })).toBeInTheDocument()
+  })
+
+  it('?kind=blank&low=1 opens the garments list with the short line; with nothing low it says so', async () => {
+    const first = renderWithAuth(<InventoryPage />, staff(), '/inventory?kind=blank&low=1')
+    expect(await screen.findByRole('rowheader', { name: /Prod A › Type X/ })).toBeInTheDocument()
+    first.unmount()
+    db.data.stock_levels = db.data.stock_levels!.map((l) => l.kind === 'blank' ? { ...l, on_hand: '9' } : l)
+    renderWithAuth(<InventoryPage />, staff(), '/inventory?kind=blank&low=1')
+    expect(await screen.findByRole('heading', { name: 'No low blank garments' })).toBeInTheDocument()
+  })
+
+  it('blank garments and prints have their own lists; negative stock is shown as Short', async () => {
+    renderWithAuth(<InventoryPage />, staff())
+    await screen.findByRole('rowheader', { name: 'Bag' })
+    await tab('Blank garments')
+    const row = (await screen.findByRole('rowheader', { name: /Prod A › Type X · Sand · 190 GSM · Cotton · M/ })).closest('tr')!
+    expect(row).toHaveTextContent('Short')
+    await tab('Print work')
+    expect(await screen.findByText(/No print work in stock yet/)).toBeInTheDocument()
+  })
+
+  it('staff can receive stock but not adjust or set alerts', async () => {
+    renderWithAuth(<InventoryPage />, staff())
+    await screen.findByRole('rowheader', { name: 'Bag' })
+    expect(screen.queryByRole('button', { name: 'Adjust stock' })).not.toBeInTheDocument()
+    expect(screen.queryByRole('button', { name: 'Set alert' })).not.toBeInTheDocument()
+    expect(screen.getByRole('button', { name: 'Receive stock' })).toBeInTheDocument()
+  })
+
+  it('receiving: the item is chosen once, suppliers are filtered to those supplying it, money becomes minor units, and the form stays for the next one', async () => {
+    renderWithAuth(<InventoryPage />, staff())
+    await userEvent.click(await screen.findByRole('button', { name: 'Receive stock for Bag' }))     // prefills the item
+    expect(screen.getByLabelText('Packing item')).toHaveValue('k1')
+    const sup = screen.getByLabelText('Supplier (optional)')
+    expect(within(sup).getAllByRole('option').map((o) => o.textContent)).toEqual(['Not recorded', 'Supplier A'])      // only packing suppliers
+    await userEvent.click(screen.getByRole('button', { name: 'Record receipt' }))
+    expect(await screen.findByText(/Enter how many arrived/)).toBeInTheDocument()
+    expect(db.writes).toHaveLength(0)
+    await userEvent.type(screen.getByLabelText('Quantity received'), '100')
+    await userEvent.selectOptions(sup, 's1')
+    await userEvent.type(screen.getByLabelText(/Cost per unit/), '1.50')
+    await userEvent.click(screen.getByRole('button', { name: 'Record receipt' }))
+    await waitFor(() => expect(db.writes).toHaveLength(1))
+    expect(db.writes[0]).toMatchObject({ kind: 'insert', table: 'stock_movements', values: { kind: 'packing', packing_item_id: 'k1', movement_type: 'receipt', quantity: 100, supplier_id: 's1', unit_cost_minor: 150, reason: null } })
+    expect(await screen.findByRole('status')).toHaveTextContent('Received 100 × Bag')
+    expect(screen.getByLabelText('Packing item')).toHaveValue('k1')       // kept for the next receipt
+    expect(screen.getByLabelText('Quantity received')).toHaveValue('')
+  })
+
+  it('a server rejection keeps what was typed', async () => {
+    db.writeError = { hint: 'user', message: 'The packing item "Bag" is deactivated.' }
+    renderWithAuth(<InventoryPage />, staff())
+    await userEvent.click(await screen.findByRole('button', { name: 'Receive stock for Bag' }))
+    await userEvent.type(screen.getByLabelText('Quantity received'), '7')
+    await userEvent.click(screen.getByRole('button', { name: 'Record receipt' }))
+    expect(await screen.findByRole('alert')).toHaveTextContent('is deactivated')
+    expect(screen.getByLabelText('Quantity received')).toHaveValue('7')
+  })
+
+  it('blank garment receipts need the whole key and send the product from the product type', async () => {
+    renderWithAuth(<InventoryPage />, admin())
+    await screen.findByRole('rowheader', { name: 'Bag' })
+    await tab('Receive stock')
+    await userEvent.selectOptions(screen.getByLabelText('Stock type'), 'blank')
+    expect(screen.getByLabelText('Size')).toBeDisabled()
+    await userEvent.type(screen.getByLabelText('Quantity received'), '5')
+    await userEvent.click(screen.getByRole('button', { name: 'Record receipt' }))
+    expect(await screen.findByText('Choose every field for the item.')).toBeInTheDocument()
+    await userEvent.selectOptions(screen.getByLabelText('Product type'), 'v1')
+    await userEvent.selectOptions(screen.getByLabelText('Colour'), 'c1')
+    await userEvent.selectOptions(screen.getByLabelText('GSM'), 'g1')
+    await userEvent.selectOptions(screen.getByLabelText('Fabric'), 'f1')
+    await userEvent.selectOptions(screen.getByLabelText('Size'), 'z1')
+    await userEvent.click(screen.getByRole('button', { name: 'Record receipt' }))
+    await waitFor(() => expect(db.writes[0]).toMatchObject({ values: { kind: 'blank', product_id: 'p1', variant_id: 'v1', size_id: 'z1', quantity: 5 } }))
+  })
+
+  it('admin adjustments need a reason and allow a negative change', async () => {
+    renderWithAuth(<InventoryPage />, admin())
+    await userEvent.click(await screen.findByRole('button', { name: 'Adjust stock for Bag' }))
+    await userEvent.type(screen.getByLabelText(/Change by/), '-3')
+    await userEvent.click(screen.getByRole('button', { name: 'Save adjustment' }))
+    expect(await screen.findByText('Enter a reason for the adjustment.')).toBeInTheDocument()
+    expect(db.writes).toHaveLength(0)
+    await userEvent.type(screen.getByLabelText('Reason'), 'Damaged in storage')
+    await userEvent.click(screen.getByRole('button', { name: 'Save adjustment' }))
+    await waitFor(() => expect(db.writes[0]).toMatchObject({ values: { movement_type: 'adjustment', quantity: -3, reason: 'Damaged in storage', supplier_id: null } }))
+  })
+
+  it('admin sets a low-stock alert', async () => {
+    renderWithAuth(<InventoryPage />, admin())
+    const row = (await screen.findByRole('rowheader', { name: 'Tag' })).closest('tr')!
+    await userEvent.click(within(row).getByRole('button', { name: 'Set alert' }))
+    await userEvent.clear(within(row).getByLabelText(/Alert when on hand/)); await userEvent.type(within(row).getByLabelText(/Alert when on hand/), '4')
+    await userEvent.click(within(row).getByRole('button', { name: 'Save' }))
+    await waitFor(() => expect(db.writes[0]).toMatchObject({ kind: 'upsert', table: 'stock_alerts', values: { stock_key: 'packing::::::::k2', min_qty: 4 } }))
+  })
+
+  it('history shows what came in, from whom, at what cost', async () => {
+    renderWithAuth(<InventoryPage />, staff())
+    await screen.findByRole('rowheader', { name: 'Bag' })
+    await tab('History')
+    const row = (await screen.findByText('2026-12-10')).closest('tr')!
+    expect(row).toHaveTextContent('Received')
+    expect(row).toHaveTextContent('Supplier A')
+    expect(row).toHaveTextContent('LKR 1.50')
+    expect(row).toHaveTextContent('First box')
+  })
+})

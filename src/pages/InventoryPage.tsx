@@ -1,0 +1,222 @@
+import { useMemo, useState, type FormEvent } from 'react'
+import { useSearchParams } from 'react-router-dom'
+import { useIsAdmin } from '../catalog/api'
+import { EmptyState, ErrorState, LoadingState } from '../components/StateViews'
+import { useStock, useStockMutation } from '../inventory/api'
+import { StockItemPicker } from '../inventory/StockItemPicker'
+import { blankKey, describeKey, keyColumns, keyComplete, keyFromRow, KIND_LABEL, lowStockRows, stockRows, type Kind, type StockKey } from '../inventory/stock'
+import { formatMinor } from '../lib/money'
+import { todayIn, useShopSettings } from '../orders/api'
+import { parseMoney } from '../orders/totals'
+import { useReference, type RefData } from '../reference/api'
+import { InfoTip } from '../components/InfoTip'
+import { PackagePlus, SlidersHorizontal } from 'lucide-react'
+import { TableCard } from '../components/TableCard'
+
+type Tab = 'levels' | 'receive' | 'adjust' | 'history'
+const TAB_LABEL: Record<Tab, string> = { levels: 'Stock levels', receive: 'Receive stock', adjust: 'Adjust stock', history: 'History' }
+
+function MoveForm({ type, data, today, initial }: { type: 'receipt' | 'adjustment'; data: RefData; today: string; initial: StockKey }) {
+  const m = useStockMutation()
+  const [key, setKey] = useState<StockKey>(initial)
+  const [qty, setQty] = useState('')
+  const [cost, setCost] = useState('')
+  const [supplier, setSupplier] = useState('')
+  const [date, setDate] = useState(today)
+  const [note, setNote] = useState('')
+  const [reason, setReason] = useState('')
+  const [errors, setErrors] = useState<Record<string, string>>({})
+  const [serverError, setServerError] = useState<string | null>(null)
+  const [done, setDone] = useState<string | null>(null)
+  const t = data.tables
+  const digits = data.settings.currency_minor_digits
+  const suppliers = useMemo(() => {
+    const flag = key.kind === 'blank' ? 'supplies_products' : key.kind === 'print' ? 'supplies_prints' : 'supplies_packing'
+    const all = (t.suppliers ?? []).filter((s) => !s.archived_at || s.id === supplier)
+    const fit = all.filter((s) => s[flag] === true || s.id === supplier)
+    return fit.length ? fit : all           // no supplier is flagged for this kind yet: offer them all
+  }, [t.suppliers, key.kind, supplier])
+
+  const submit = async (e: FormEvent) => {
+    e.preventDefault(); setDone(null); setServerError(null)
+    const err: Record<string, string> = {}
+    if (!keyComplete(key)) err.item = 'Choose every field for the item.'
+    const q = /^-?\d{1,7}$/.test(qty.trim()) ? Number(qty) : NaN
+    if (Number.isNaN(q) || q === 0) err.qty = type === 'receipt' ? 'Enter how many arrived (a whole number, 1 or more).' : 'Enter the change as a whole number, e.g. -3 or 5.'
+    else if (type === 'receipt' && q < 0) err.qty = 'Enter how many arrived (a whole number, 1 or more).'
+    let unit: number | null = null
+    if (type === 'receipt' && cost.trim() !== '') { unit = parseMoney(cost, digits); if (unit === null) err.cost = 'Enter the cost per unit as 0 or more, e.g. 150.00.' }
+    if (type === 'adjustment' && reason.trim() === '') err.reason = 'Enter a reason for the adjustment.'
+    if (!/^\d{4}-\d{2}-\d{2}$/.test(date) || date > today) err.date = 'Enter a valid date that is not in the future.'
+    setErrors(err)
+    if (Object.keys(err).length) return
+    try {
+      await m.mutateAsync({ op: 'move', values: {
+        ...keyColumns(key, t), movement_type: type, quantity: q, moved_on: date,
+        supplier_id: type === 'receipt' && supplier ? supplier : null, unit_cost_minor: unit,
+        reason: type === 'adjustment' ? reason.trim() : null, note: note.trim() || null,
+      } })
+      setDone(`${type === 'receipt' ? 'Received' : 'Adjusted'} ${q > 0 && type === 'adjustment' ? '+' : ''}${q} × ${describeKey(key, t)}.`)
+      setQty(''); setCost(''); setNote(''); setReason('')
+    } catch (x) { setServerError((x as Error).message) }
+  }
+  const f = (id: string, label: string, value: string, set: (v: string) => void, extra: Record<string, string> = {}, hint?: string) => (
+    <div className="field">
+      <div className="field__label"><label htmlFor={id}>{label}</label>{hint && <InfoTip label="More information">{hint}</InfoTip>}</div>
+      <input id={id} value={value} autoComplete="off" aria-invalid={errors[id] ? true : undefined} onChange={(e) => { set(e.target.value); setDone(null) }} {...extra} />
+      {errors[id] && <div className="field__error">{errors[id]}</div>}
+    </div>
+  )
+  return (
+    <form noValidate onSubmit={(e) => void submit(e)} className="card stack" aria-label={TAB_LABEL[type === 'receipt' ? 'receive' : 'adjust']}>
+      <h2 className="form-title">{type === 'receipt' ? 'Record a delivery' : 'Correct a stock count'} <InfoTip label="About this form">{type === 'receipt'
+        ? 'Record what arrived. Buying more of something you already stock adds to the same stock line; you never add the item again.'
+        : 'Correct the count for a loss, damage or a miscount. The change and your reason are kept in the history.'}</InfoTip></h2>
+      <StockItemPicker value={key} onChange={(k) => { setKey(k); setDone(null) }} tables={t} />
+      {errors.item && <div className="field__error" role="alert">{errors.item}</div>}
+      <div className="form-grid form-grid--3">
+        {f('qty', type === 'receipt' ? 'Quantity received' : 'Change by (+ or −)', qty, setQty, { inputMode: 'numeric' })}
+        {type === 'receipt' && <>
+          {f('cost', `Cost per unit (${data.settings.currency_code}, optional)`, cost, setCost, { inputMode: 'decimal' }, 'What you paid, not the customer price.')}
+          <div className="field">
+            <div className="field__label"><label htmlFor="supplier">Supplier (optional)</label></div>
+            <select id="supplier" value={supplier} onChange={(e) => setSupplier(e.target.value)}>
+              <option value="">Not recorded</option>{suppliers.map((s) => <option key={s.id} value={s.id}>{String(s.name)}</option>)}
+            </select>
+          </div>
+        </>}
+        {type === 'adjustment' && f('reason', 'Reason', reason, setReason)}
+        {f('date', 'Date', date, setDate, { type: 'date', max: today })}
+        {f('note', 'Note (optional)', note, setNote)}
+      </div>
+      {serverError && <p role="alert" className="form-error">{serverError}</p>}
+      {done && <p role="status">{done}</p>}
+      <div><button type="submit" className="btn btn--primary" disabled={m.isPending}>{m.isPending ? 'Saving…' : type === 'receipt' ? 'Record receipt' : 'Save adjustment'}</button></div>
+    </form>
+  )
+}
+
+function AlertCell({ stockKeyText, current, isAdmin }: { stockKeyText: string; current: number | null; isAdmin: boolean }) {
+  const m = useStockMutation()
+  const [edit, setEdit] = useState(false)
+  const [v, setV] = useState(String(current ?? 0))
+  const [err, setErr] = useState<string | null>(null)
+  if (!edit) return <>{current ? current : <span className="muted">Off</span>}{isAdmin && <> <button type="button" className="btn btn--small" onClick={() => setEdit(true)}>Set alert</button></>}</>
+  const save = async () => {
+    if (!/^\d{1,6}$/.test(v.trim())) return setErr('Whole number, 0 or more.')
+    try { await m.mutateAsync({ op: 'alert', stockKey: stockKeyText, minQty: Number(v) }); setEdit(false); setErr(null) } catch (e) { setErr((e as Error).message) }
+  }
+  return (
+    <span className="inline-form">
+      <input aria-label="Alert when on hand is at or below" inputMode="numeric" value={v} onChange={(e) => setV(e.target.value)} style={{ width: '5rem' }} />
+      <button type="button" className="btn btn--small" onClick={() => void save()}>Save</button>
+      <button type="button" className="btn btn--small" onClick={() => setEdit(false)}>Cancel</button>
+      {err && <span role="alert" className="field__error">{err}</span>}
+    </span>
+  )
+}
+
+export function InventoryPage() {
+  const ref = useReference()
+  const stock = useStock()
+  const settings = useShopSettings()
+  const isAdmin = useIsAdmin()
+  const [tab, setTab] = useState<Tab>('levels')
+  // The dashboard links here with ?kind=blank|print|packing&low=1
+  const [sp, setSp] = useSearchParams()
+  const kindParam = sp.get('kind')
+  const [kind, setKind] = useState<Kind>(kindParam === 'blank' || kindParam === 'print' || kindParam === 'packing' ? kindParam : 'packing')
+  const lowOnly = sp.get('low') === '1'
+  const showAll = () => setSp((p) => { const n = new URLSearchParams(p); n.delete('low'); return n }, { replace: true })
+  const [prefill, setPrefill] = useState<StockKey>(blankKey('packing'))
+  const [formKey, setFormKey] = useState(0)
+
+  if (ref.isPending || stock.isPending || settings.isPending) return <><h1>Inventory</h1><LoadingState label="Loading stock…" /></>
+  if (ref.isError || stock.isError || settings.isError) return <><h1>Inventory</h1><ErrorState message="Could not load stock. Check your connection and try again." onRetry={() => { void ref.refetch(); void stock.refetch(); void settings.refetch() }} /></>
+
+  const data = ref.data
+  const t = data.tables
+  const today = todayIn(settings.data.timezone)
+  const money = (n: number) => formatMinor(n, data.settings.currency_code, data.settings.currency_minor_digits)
+  const tabs: Tab[] = isAdmin ? ['levels', 'receive', 'adjust', 'history'] : ['levels', 'receive', 'history']
+  const go = (to: Tab, k: StockKey) => { setPrefill(k); setFormKey((n) => n + 1); setTab(to) }
+
+  const allRows = stockRows(stock.data.levels, stock.data.alerts, kind, t)
+  const rows = lowOnly ? lowStockRows(allRows) : allRows
+
+  return (
+    <>
+      <div className="page-head"><h1>Inventory <InfoTip label="About inventory">Stock on hand = what you received + adjustments − what orders use. Orders take garments, prints and packing out of stock automatically; cancelling an order puts them back.</InfoTip></h1></div>
+      <nav aria-label="Inventory sections"><ul className="tabs">
+        {tabs.map((x) => <li key={x}><button type="button" className="btn" aria-pressed={tab === x} onClick={() => go(x, blankKey(kind))}>{TAB_LABEL[x]}</button></li>)}
+      </ul></nav>
+
+      {tab === 'levels' && (
+        <section className="stack" aria-labelledby="lv-title">
+          <h2 id="lv-title">Stock levels</h2>
+          <nav aria-label="Stock type"><ul className="tabs">
+            {(Object.keys(KIND_LABEL) as Kind[]).map((k) => <li key={k}><button type="button" className="btn" aria-pressed={kind === k} onClick={() => setKind(k)}>{KIND_LABEL[k]}</button></li>)}
+          </ul></nav>
+          {lowOnly && <p className="notice" role="status">Showing only lines that are short or at/below their alert. <button type="button" className="btn btn--small" onClick={showAll}>Show all lines</button></p>}
+          {lowOnly && rows.length === 0 ? <EmptyState title={`No low ${KIND_LABEL[kind].toLowerCase()}`}>Nothing is short or at its alert level.</EmptyState> : rows.length === 0 ? <EmptyState title={`No ${KIND_LABEL[kind].toLowerCase()} in stock yet`}>Use Receive stock when {kind === 'blank' ? 'garments' : kind === 'print' ? 'prints' : 'packing items'} arrive.</EmptyState> : (
+            <TableCard subtitle={`${rows.length} ${rows.length === 1 ? 'line' : 'lines'}`}>
+              <table className="cards-on-phone">
+                <caption className="sr-only">{KIND_LABEL[kind]} stock</caption>
+                <thead><tr><th scope="col">Item</th><th scope="col" className="num">Received</th><th scope="col" className="num">Adjusted</th><th scope="col" className="num">Used by orders</th><th scope="col" className="num">On hand</th><th scope="col">Alert at or below</th><th scope="col"><span className="sr-only">Actions</span></th></tr></thead>
+                <tbody>
+                  {rows.map(({ r, key, label, onHand, alertAt, level: lv }) => {
+                    return (
+                      <tr key={String(r.stock_key)}>
+                        <th scope="row" data-label="Item">{label}</th>
+                        <td data-label="Received" className="num">{Number(r.received)}</td>
+                        <td data-label="Adjusted" className="num">{Number(r.adjusted)}</td>
+                        <td data-label="Used by orders" className="num">{Number(r.used)}</td>
+                        <td data-label="On hand" className="num"><strong>{onHand}</strong> {lv === 'short' && <span className="badge badge--danger">Short</span>}{lv === 'low' && <span className="badge badge--warn">Low</span>}</td>
+                        <td data-label="Alert"><AlertCell stockKeyText={String(r.stock_key)} current={alertAt} isAdmin={isAdmin} /></td>
+                        <td data-label="Actions"><span className="row-actions">
+                          <button type="button" className="btn btn--small btn--soft-success" onClick={() => go('receive', key)} aria-label={`Receive stock for ${label}`}><PackagePlus size={14} aria-hidden="true" />Receive</button>
+                          {isAdmin && <button type="button" className="btn btn--small btn--soft-info" onClick={() => go('adjust', key)} aria-label={`Adjust stock for ${label}`}><SlidersHorizontal size={14} aria-hidden="true" />Adjust</button>}
+                        </span></td>
+                      </tr>
+                    )
+                  })}
+                </tbody>
+              </table>
+            </TableCard>
+          )}
+        </section>
+      )}
+
+      {tab === 'receive' && <MoveForm key={`r${formKey}`} type="receipt" data={data} today={today} initial={prefill} />}
+      {tab === 'adjust' && isAdmin && <MoveForm key={`a${formKey}`} type="adjustment" data={data} today={today} initial={prefill} />}
+
+      {tab === 'history' && (
+        <section className="stack" aria-labelledby="hi-title">
+          <h2 id="hi-title">History</h2>
+          {stock.data.movements.length === 0 ? <EmptyState title="Nothing recorded yet" /> : (
+            <TableCard subtitle={`${stock.data.movements.length} movements`}>
+              <table className="cards-on-phone">
+                <caption className="sr-only">Stock movements, newest first</caption>
+                <thead><tr><th scope="col">Date</th><th scope="col">Type</th><th scope="col">Item</th><th scope="col" className="num">Qty</th><th scope="col">Supplier</th><th scope="col" className="num">Cost per unit</th><th scope="col">Reason / note</th></tr></thead>
+                <tbody>
+                  {stock.data.movements.map((m) => (
+                    <tr key={String(m.id)}>
+                      <td data-label="Date">{String(m.moved_on)}</td>
+                      <td data-label="Type">{m.movement_type === 'receipt' ? 'Received' : 'Adjustment'}</td>
+                      <td data-label="Item">{describeKey(keyFromRow(m), t)}</td>
+                      <td data-label="Qty" className="num">{Number(m.quantity) > 0 ? '+' : ''}{String(m.quantity)}</td>
+                      <td data-label="Supplier">{m.supplier_id ? String(t.suppliers?.find((s) => s.id === m.supplier_id)?.name ?? '—') : '—'}</td>
+                      <td data-label="Cost per unit" className="num">{m.unit_cost_minor === null ? '—' : money(Number(m.unit_cost_minor))}</td>
+                      <td data-label="Reason / note">{[m.reason, m.note].filter(Boolean).join(' · ') || '—'}</td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </TableCard>
+          )}
+          {stock.data.movements.length >= 200 && <p className="muted">Showing the latest 200 movements.</p>}
+        </section>
+      )}
+    </>
+  )
+}

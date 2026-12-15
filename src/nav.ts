@@ -1,0 +1,21 @@
+export interface NavItem {
+  to: string
+  label: string
+  /** Build phase (see docs/PLAN.md §9) in which the real screen lands. */
+  phase: number
+  adminOnly?: boolean
+  /** Sidebar section heading. */
+  group: 'Workspace' | 'Setup' | 'Admin'
+  /** Key into the icon map in AppShell. */
+  icon: 'dashboard' | 'orders' | 'inventory' | 'prices' | 'reference' | 'users' | 'settings'
+}
+
+export const NAV_ITEMS: NavItem[] = [
+  { to: '/', label: 'Dashboard', phase: 5, group: 'Workspace', icon: 'dashboard' },
+  { to: '/orders', label: 'Orders', phase: 4, group: 'Workspace', icon: 'orders' },
+  { to: '/inventory', label: 'Inventory', phase: 3, group: 'Workspace', icon: 'inventory' },
+  { to: '/prices', label: 'Price list', phase: 3, group: 'Setup', icon: 'prices' },
+  { to: '/reference', label: 'Reference data', phase: 3, group: 'Setup', icon: 'reference' },
+  { to: '/users', label: 'Users', phase: 1, adminOnly: true, group: 'Admin', icon: 'users' },
+  { to: '/settings', label: 'Settings', phase: 5, adminOnly: true, group: 'Admin', icon: 'settings' },
+]

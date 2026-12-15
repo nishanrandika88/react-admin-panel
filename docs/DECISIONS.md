@@ -1,0 +1,297 @@
+# DECISIONS
+
+Newest first. Planning detail lives in [PLAN.md](PLAN.md) and [SCHEMA.md](SCHEMA.md).
+
+## Dashboard greeting, stat strips, collapsible order panels (2026-12-16)
+
+Asked for after looking at a reference dashboard; no new data or features.
+- **Greeting.** The dashboard heading is "Good morning / afternoon / evening, <first name>". The first name is the first word of the signed-in profile's display name. The time of day comes from the **shop's time zone** (Settings), not the device: 05–11 morning, 12–16 afternoon, otherwise evening. The line under it is built only from stored counts, e.g. "You have 3 orders to start, 1 to dispatch and 2 low-stock lines." It reuses the same queries and low-stock rule as the cards. Buttons on the right: Inventory and New order. Logic and tests: `src/dashboard/greeting.ts`.
+- **Stat strips.** Each group (Needs action, Orders by status, Low stock) is one joined card of cells with divider lines. Each cell has an icon chip and an accent colour from the existing tokens. Hover or keyboard focus gives the reference look: an inset tinted panel fades and scales in, the icon tilts, an arrow badge appears beside the number, and the number lifts 2 px. Press scales it down slightly. The motion is off under `prefers-reduced-motion`; on touch screens the arrow is always shown. Links, aria-labels and the warn/danger meaning are unchanged; warn and danger now colour the number instead of the whole card. **No sparklines:** history per status is not stored, so a trend line would be invented.
+- **Order view spacing.** The page had no wrapper, so its sections sat flush; it now uses the normal `stack` gap. Totals moved into their own card under Items.
+- **Collapsible panels** (`src/components/Panel.tsx`) on the order form (Order details, Items, Extra packing, Courier) and the order view (Order details, Items, Move this order on, History). The toggle is a button inside the `h2` with `aria-expanded`/`aria-controls`. Info buttons stay outside the toggle, and a closed panel shows a one-line summary (customer, item count, courier charge…). All panels start open, and the open/closed state is not remembered. The body is hidden, not unmounted, so nothing typed is lost. **A submit that fails reopens every panel containing an error.** Totals and the form buttons are never collapsible.
+- Checked in Chrome at 1280, 768 and 390 px: hover state, no horizontal overflow, 12 px gaps between order view panels, collapse on both pages.
+
+## Part 7 — Hardening and verification before hosted deployment (2026-12-16)
+
+No new features. Findings first, then fixes.
+
+**Security review findings.**
+- All 37 public tables have RLS enabled **and forced**, each with at least one policy. `anon` has no table grants, and no API role has DELETE or TRUNCATE. The staff and admin policy matrix matches the brief. Views are `security_invoker`. Every SECURITY DEFINER function pins `search_path`.
+- `is_active_user()` and `is_admin()` require `is_active`, so a deactivated user loses access at the next request.
+- **Secret values:** the local service-role key, secret key, JWT secret and S3 secret were not found in `dist/`, in tracked files or in git history (scanned for the values, plus `git log -S`). The `sb_secret_` text in the bundle is supabase-js checking key prefixes. The bundle contains only the anon key, which is public by design. There are no password columns and no `console.*` calls in src or the functions.
+- **Gaps found:**
+  - Three helpers had a mutable `search_path`.
+  - Trigger functions were executable through the API by `anon` and `authenticated`.
+  - Helper functions were executable by `anon`.
+  - There were no security headers on Vercel.
+  - The README was out of date.
+
+**Fixes.**
+- New migration `20261212001200_hardening.sql`; no applied migration was edited. It pins `search_path` on `audit_immutable`, `set_updated_at` and `order_transition_allowed`, and revokes execute on every trigger function from `public`, `anon` and `authenticated`. It also revokes `stock_key`, `_packing_key` and `order_transition_allowed` from `anon`, and stops future functions being executable by `anon` by default. After this, `anon` can execute only `public_branding()`.
+- `vercel.json`: CSP (self plus `*.supabase.co`; no inline script; `frame-ancestors 'none'`), X-Frame-Options DENY, nosniff, Referrer-Policy, Permissions-Policy and HSTS.
+- Accessibility found in the browser audit:
+  - The phone drawer now moves focus into the menu, closes on Esc, returns focus to the menu button and makes the page behind it inert.
+  - Checkboxes and radios have a visible focus ring.
+  - Placeholder text meets contrast.
+  - The Users table becomes cards on phones.
+- Guardrail tests in `db-tests/hardening.test.ts` (4 of them fail without the migration). There is also a real-stack `integration/settings-e2e.mjs` (`npm run test:e2e:settings`) covering storage rules, settings writes, audit and function rights.
+- The README is rewritten as the deployment guide. `docs/SETUP.md` now points to it.
+
+**Verification (exactly what ran).**
+- Typecheck, lint and build: clean.
+- `vitest`: 35 files, 425 tests passed. This includes the UI changes above and was run with `--maxWorkers=2`. Earlier runs while dev servers were busy had worker start-up timeouts; those files passed when re-run alone.
+- Real local stack, with `supabase db reset` before each script:
+  - `test:e2e` 43, catalog 12, reference 23, orders 63: 0 failures.
+  - `test:e2e:settings` 24: 0 failures.
+- Chrome, at 390, 768 and 1280 px, on the built app served with the vercel.json headers. The CSP was widened to localhost for this local run only.
+  - Pages: sign-in, dashboard, orders list and form, inventory, price list, reference data, settings and users.
+  - 0 console errors and 0 CSP violations. No horizontal overflow, one `h1` and one `main` per page, and every control labelled.
+  - Tables become cards at 390 px. Keyboard drag reorder works. Tab order and focus rings are correct.
+  - The text contrast scan passes, except a decorative breadcrumb "/" that is hidden from screen readers.
+
+**Not verified.**
+- Anything on hosted Supabase or Vercel.
+- Edge Functions running on Deno (never booted here).
+- The CSP against a real `*.supabase.co` project.
+- Email delivery (invites, resets).
+
+**Left for the owner to decide.**
+- Staff can currently see the margin, and the cost per unit and supplier on stock receipts.
+- `citext` sits in the public schema (harmless; left alone).
+- The branding bucket is public by design.
+- Backup tier and SMTP provider.
+
+## Part 6 — Dashboard and Settings (2026-12-15)
+
+Built: migration `20261212001100_settings_branding.sql`; `/` Dashboard (replaces the placeholder); `/settings` (admin only); logo in the nav and on the sign-in page; the global margin moved from Reference data to Settings.
+
+Quick check results (before building):
+- **Margin was already a single global, admin-editable setting**: `app_settings.margin_percent` (one row, default 30), writable only by admins (row policy). Each new order copies it at creation (`orders_before_insert`), so changing it never alters saved orders; this was already covered by a PGlite test and now also by one that changes it as an admin through the settings write path. No schema change was needed, only a new place to edit it (the Reference data "Margin" tab is gone).
+- **Settings that existed in the database but had no screen:** business name, currency code, currency decimals, time zone. **Missing and added:** logo (`logo_path`), display preference (`date_format`: day first / month first / year first), and the Settings page itself.
+
+Dashboard decisions:
+- **Counts come from the database.** `dashboard_counts()` (SECURITY INVOKER, so RLS applies) returns order counts by status; a test compares it with a direct `group by` over `orders`. Counts are not computed from a paged list, so they cannot be cut off at 1,000 rows.
+- **"Needs action" = New (to start), Ready (to dispatch), Dispatched (to complete).** In progress is being worked on, so it is not a waiting state. A "COD cash not collected" card was left out: its number would not match any existing filtered list.
+- **Low stock uses the same rule and the same code as the Inventory page** (`stockRows` / `lowStockRows` in `src/inventory/stock.ts`): *short* = below zero, *low* = at or below the line's alert (an alert of 0 means off). Lines with no alert only show when short. Packing items with no stock yet count as 0 on hand.
+- **Every card links to a filtered list:** `/orders?status=…` and `/inventory?kind=…&low=1` (Inventory now reads those parameters; "Show all lines" clears the filter).
+- Only stored data is shown: no revenue, profit or trend figures.
+
+Settings decisions:
+- **Each setting is labelled:** margin = new orders only; currency code = new orders only (orders keep the currency they were saved with; nothing is converted); time zone = new orders and display (decides "today" for new orders and how times are shown); business name, date style and logo = display only. Currency decimals are shown in the tip but not editable, because prices are stored in those units.
+- **Logo.** PNG, JPEG or WebP, up to 512 KB, **no SVG** (it can carry script). The browser checks the declared type, the size and the file's actual first bytes (a renamed file is refused); the bucket enforces size and types again on the server. Flow: choose, preview ("Not saved yet"), upload under a fresh name `logo/<uuid>.<ext>`, point `app_settings.logo_path` at it, then delete the old file. If pointing the setting fails, the new file is removed and the old logo stays. Remove resets to the default letter mark. No storage key is used in the browser; only the user's own session.
+- **The `branding` bucket is public** (deviation from "authenticated read"): the sign-in page shows the logo before anyone is signed in. It holds nothing but the logo. Storage policies: authenticated users can read; only admins can insert, update or delete. The sign-in page gets the name and logo path through `public_branding()`, which returns only those two columns, so the settings table is not opened to anonymous users.
+- **RLS:** unchanged row policy on `app_settings` (active users read, admins write) with the two new columns added to the admin-only column grant. Every change is audited by the existing `audit_row` trigger (actor, old and new values of only the changed columns). Staff cannot see the Settings menu item, `/settings` shows "Only administrators…", and the database refuses their writes.
+- **Date style** is applied to the order list, order detail and its history; other screens that show ISO dates were not touched.
+- Nothing from Parts 1–5 was rebuilt; Orders, Inventory and Reference data changed only where noted here.
+
+Known gaps: no audit entry for the logo *file* itself (the `logo_path` change is audited); an orphaned file can remain if deleting the old one fails after a replace (harmless, not cleaned up); currency decimals cannot be changed.
+
+## Part 5 — Packing scope, default packing, margin on items only (2026-12-13)
+
+Problem: with several items on an order, the courier bag must be counted once, not once per item.
+
+Decisions:
+- **Each packing item is either per item or per order** (`packing_items.per_order`, set in Reference data → Packing). Per-item packing can only be added on an order item; per-order packing (only the courier bag, as you confirmed) can only go in "Extra packing for this order". The pickers show only the right kind and the database refuses a wrong one with a clear message. Lines already saved on an order are kept even if an admin later changes an item's scope.
+- **"Add automatically"** (`add_by_default`): ticked per-item packing is pre-filled (quantity 1) on every new item card; ticked per-order packing is pre-filled once on a new order. Staff can change or remove it. Seeded: courier bag is per order and added by default; the other three are per item and not added by default (tick them if you want).
+- **Margin is on item prices only.** Extra packing and the courier charge are added at their price. Total = items + margin + extra packing + courier. Orders saved earlier by Part 4 keep the margin they were saved with.
+Verification (2026-12-13): typecheck 0, lint 0, build 0 (no service-role string in `dist/`), `npm test` 28 files / 376 tests passed (new: scope rules, grandfathering, margin on items only in PGlite; picker filtering and defaults in the order form), four real-stack e2e scripts ALL PASSED (orders script now also checks scope and the new margin). Not verified: visual check in a browser.
+- If a packing item is sometimes per item and sometimes per order, create it twice under two names (stock then splits); a third "either" scope was not built.
+
+## Part 4 — Price list, inventory and extra packing (2026-12-12)
+
+Built: migration `20261212000900_inventory.sql`; `/prices` (Price list), `/inventory` (Inventory), an "Extra packing for this order" panel on the order form; prices and stock removed from Reference data.
+
+Why: the Reference data screen mixed what an item *is*, what you *bought* and what you *charge*, so adding stock meant duplicating items. Now each lives in one place.
+
+Decisions:
+- **Reference data = definitions only.** A packing item is listed once. The editable `stock_qty` column is gone; the counts the owner listed became opening-stock adjustments in the ledger. `packing_items.supplier_id` stays in the table but is unused (suppliers are recorded per receipt).
+- **Price list** holds what customers are charged: t-shirt prices as a colour x size grid per product type + GSM + fabric (with "Fill" for a column), print prices per print type x print size, and the price charged for each packing item. Blank = no price (orders then ask for a manual price with a reason). Clearing a price deactivates it. Saves are a batch of row writes, not one transaction; if one fails, the screen says how many were saved. The margin stays under Reference data.
+- **Stock is an append-only ledger (`stock_movements`)** for blank garments (same key as a t-shirt price: product type, colour, GSM, fabric, size), print work (print type + size) and packing items. Receipts (staff or admin): quantity > 0, optional supplier, optional cost per unit, date. Adjustments (admin only): signed quantity and a required reason. No update or delete for anyone; a mistake is corrected with an adjustment. Every row is audited with the actor.
+- **Stock on hand is derived, never typed:** `stock_levels` = receipts + adjustments - what non-cancelled orders use (1 garment per item, 1 print per printed item, item packing and order extras by quantity). Because it is derived, cancelling an order or an item gives stock back with no extra code. Stock may go negative (shown as "Short"); orders are never blocked by stock, the order form only shows what is in stock. Legacy orders do not use stock.
+- **Buying the same item again = another receipt on the same stock line**, possibly from another supplier at another cost. Cost per unit (what you paid) is kept on receipts; the price charged to customers is on the Price list. Profit reporting can use both later.
+- **Low-stock alerts** per stock line (admin sets "alert at or below"; 0 = off).
+- **Extra packing on the order** (e.g. courier bag): lines on the order itself, priced like item packaging with a price snapshot, a manual price + reason when an item has no price, editable until dispatch. **Margin is on item prices only** (changed in Part 5 after you said so): total = items + margin + extra packing + courier.
+- Not done: automatic cost-of-goods or profit reports, stock for legacy orders, a stock take (count) screen.
+
+Verification (2026-12-13): `npm run typecheck` 0, `npm run lint` 0, `npm run build` 0 (no service-role string in `dist/`), `npm test` 28 files / 370 tests passed (new: 17 PGlite tests for the ledger, stock levels, RLS, append-only, extra packing; unit tests for stock keys, extras quote/validation/payload; UI tests for Price list, Inventory and the extra-packing panel). Real stack, `supabase db reset` before each script: `test:e2e`, `test:e2e:catalog`, `test:e2e:reference`, `test:e2e:orders` (now also covers receipts, adjustments, append-only, stock use and return on cancel, extra packing) all ALL PASSED. One earlier full run hit worker start-up timeouts because a stale test run was still alive; after stopping it the clean run passed.
+**Not verified:** any visual/responsive check in a browser (Chromium cannot start in this WSL distro): the Price list grids and Inventory tables on phone widths and focus order are only covered by component tests. Nothing pushed to a hosted project.
+
+## Part 3 — Pricing connected to orders (2026-12-12)
+
+Built: migration `20261212000800_order_pricing.sql` (new order/item columns, pricing triggers, replaced `save_order`), `src/orders/quote.ts` (live quote mirroring the database), a rewritten order form (dependent selects, per-part price breakdown, manual price prompts, courier section, live subtotal/margin/courier/total), and order detail showing the breakdown, manual flags, packing snapshot, margin and courier source.
+
+Decisions:
+- **The database prices the order; the browser only previews it.** Triggers compute t-shirt, print and packaging prices from the chosen product type + colour + GSM + fabric + size, print type + print size, and packing lines x quantity, using the same rules as `src/reference/pricing.ts`. Clients can no longer write `price_minor`, `courier_charge_minor` or any totals. The live quote may differ from the saved result only if prices change between preview and save; the saved values win.
+- **Snapshots.** Each item stores its t-shirt/print/packaging prices and a packing snapshot (name, quantity, unit price). The order stores the margin % (taken from the global setting when the order is created and never changed afterwards), the margin amount, and the courier partner/lane/category, weight, first-kg and additional-kg rates, extra kg and charge. Changing a price, the margin or a rate later does not change an existing order. An item is repriced only when something that decides its price changes; editing design text or notes does not. The e2e script proves this against the real stack.
+- **Total = subtotal + margin + courier.** Margin = global % of the subtotal, half-up in integer minor units. Cancelled items drop out until the order is cancelled, which freezes the totals.
+- **Missing prices are never guessed.** A missing t-shirt, print or packaging price (including a packing item with no unit price) blocks the save with a clear message unless staff enter a manual amount for that part plus a reason (one reason per item). A manual amount is refused where a catalog price exists. Manual parts are flagged on the order. A missing courier rate blocks the save unless a manual charge with a reason is entered; there is no silent zero.
+- **Courier**: lookup by partner + lane + category, `first kg + additional kg x ceil(extra kg)`, weight typed by staff (up to 3 decimals).
+- **Older orders are kept as they were.** Existing orders become `pricing_mode = 'legacy'`: margin 0, typed prices, courier charge as saved. They show as before, only their details (customer, contact, address, payment, tracking, note) can be edited, and their items and courier are read-only. The old style/size-chart item columns remain nullable for them. New orders are always `catalog`.
+- **Packing stock is not deducted by orders.** Stock is an editable number, not a ledger, so deducting automatically would drift. Revisit with the inventory phase.
+- Only admins can change the margin (existing `app_settings` rule); staff cannot.
+
+Verification (2026-12-12): `npm run typecheck` 0, `npm run lint` 0 errors and 0 warnings after removing one unused directive, `npm run build` 0, `npm test` 24 files / 323 tests passed (includes 43 PGlite DB tests for order pricing, snapshots, manual prices, courier, status rules, RLS, audit and a legacy-migration test; unit tests for the quote, validation and payload; OrderForm and order page UI tests). No service-role string in `dist/`.
+Real stack (`supabase db reset` before each script): `test:e2e` (Phase 1), `test:e2e:catalog`, `test:e2e:orders` (rewritten: 49 checks incl. server pricing, snapshots after price/margin/rate changes, missing/manual prices, courier rate/override, lifecycle, audit) and `test:e2e:reference` all ALL PASSED. The Phase 1 and reference scripts need a freshly reset database without the dev admin or earlier order data; run them in that state.
+**Not verified:** any visual/responsive check in a browser (Chromium cannot start in this WSL distro), so layout of the new item card and courier section on phone/tablet/desktop, and focus order, are unchecked beyond component tests. Nothing has been pushed to a hosted project.
+
+## Part 2 — Admin-managed reference data and price tables (2026-12-12)
+
+Built: migrations `20261212000600_reference_data.sql` and `20261212000700_pricing_data.sql` (23 new tables, RLS, audit, seeds, `save_fabric_composition()` RPC, `app_settings.margin_percent`), `src/reference/` (fractions, composition, pricing lookups, data layer, generic table editor, composition panel, measurements grid) and the **Reference data** page (`/reference`). Assessment and plan: [ASSESSMENT.md](ASSESSMENT.md). **Order code was not changed**; orders still use their typed prices and the older Catalog.
+
+Decisions:
+- **Additive, as you approved.** The brief's *product* = `products` (new); its *product type* (oversize/regular/raglan) = `product_variants`, because `product_types` is already the legacy table. The UI says "Product types". Legacy `product_types`, `product_styles`, size charts and `style_colors` stay for the order form and are labelled "(older)" in the nav. `colors` is shared (apple green added; White/Black already existed). Converging orders onto the new tables is a later step.
+- **Defaults taken for questions you did not answer** (change any of them): adult/kids stays legacy and categories are only a lookup list, not in any price key; packing items have no supplier; legacy styles untouched; sizes and measurements exist only for t-shirt > oversize (your data), other product types have none until an admin adds them.
+- **Everything is admin-configurable, nothing is hard-coded in the app.** Staff read-only, admin add/edit/deactivate, no DELETE for anyone. Deactivation sets `archived_at`; deactivated values leave pickers but stay readable and referenced (tested). All writes are audited with the actor.
+- **Fabric composition** lives in `fabric_compositions` (material + percent). It can only be written through `save_fabric_composition()` (admin), which validates and replaces the lines atomically, archiving old lines. A deferred constraint trigger refuses any state where a fabric's live lines do not total exactly 100 (checked even for owner-level inserts). `materials` (polyester, cotton) is its own lookup list. Percent is `numeric(5,2)`; the UI uses exact hundredths math.
+- **Measurements** are inches in `numeric(7,4)` (exact to 1/16). Input accepts `19 3/4`, `19-3/4`, `9 3/8`, `20.5`; denominators 2/4/8/16 only; display is a mixed fraction when exact to 1/16, else a decimal. Your t-shirt > oversize values are seeded exactly as given (S/M/L/XL).
+- **Price keys.** `tshirt_prices`: product type + colour + GSM + fabric + size (one live price per key; deactivating frees the key). `print_prices`: print type + print size; location is not in the key. "No print" is a print type flagged `is_none`: it cannot have sizes, so it cannot have a price, and lookup returns 0. Courier rates: one row per partner + lane + category; null = not set.
+- **Seeded exactly the listed values and no prices**, with these judgement calls to confirm: (1) print sizes A2-A6 and the five locations were listed once, so they are seeded for each real print type and each size (15 sizes, 75 locations), editable; (2) suppliers ceylonwholesaler and online thoga kade have all three "supplies" flags off, because which one supplies what was not stated; (3) **the domestic rate example (first kg Rs 400, additional kg Rs 100) is entered for all four domestic categories** and tagged "Owner example" in the rate note; air has no rows; (4) packing stock 2/10/50/20 is opening stock, unit prices and suppliers empty; (5) the global margin defaults to 30 (admin-editable on the Reference data > Margin tab).
+- **Pricing helpers** (`src/reference/pricing.ts`) implement lookup only: t-shirt, print, packaging sum, courier (first kg + additional kg x extra kg rounded up to whole kg, override requires a reason), margin (half-up integer math) and totals. A missing price returns a `missing` result with a message; nothing guesses. They are tested but **not wired into the order form or order snapshots yet**.
+- **Packing stock** is an editable number (admin, audited), not a ledger; receiving purchases comes with the inventory phase.
+- One generic table editor drives most screens from a config (`src/reference/config.ts`); fields that define a record's identity (e.g. the parts of a price key) are chosen on creation and fixed afterwards; to change a key, deactivate and add a new row.
+- The older Catalog page still says "link a chart on the Catalog page" because orders still depend on it.
+
+Verification (2026-12-12): `npm run typecheck`, `npm run lint`, `npm test` (23 files, 289 tests: 24 new DB/RLS/seed tests on PGlite, 40 new unit tests for fractions, composition sums and price/rate lookup, 11 new page tests) and `npm run build` all exit 0. `dist/` has no service-role string; bundle ~215 kB gzip.
+Real-stack (`supabase db reset`, then four scripts): `npm run test:e2e` (Phase 1), `test:e2e:catalog`, `test:e2e:orders` and the new `test:e2e:reference` (`integration/reference-e2e.mjs`, through real Auth + PostgREST: seed lists, staff read-only, no delete, duplicate names, exact fractional measurements, composition RPC accept/reject/staff-denied/direct-insert-denied, rates and empty prices, margin admin-only, price uniqueness, audit) all ALL PASSED. Added `npm run dev:seed-admin` (local throwaway admin) because every `db reset` wipes local users.
+**Not verified:** any visual/responsive check in a browser (Chromium still cannot start in this WSL distro), so the layout of the reference-data tabs and tables on phone/tablet/desktop and focus order are unchecked beyond lint and component tests. Large price tables have no bulk entry; each price is added one row at a time.
+
+## Phase 4 — Order management (2026-12-12)
+
+Built: migration `20261212000500_orders.sql` (`orders`, `order_items`, triggers, RLS, `save_order()` RPC), `src/orders/` (types, totals, transitions, validation, search, data hooks, `OrderForm`), pages **Orders** (`/orders`: search, filters, sort, pagination), **New order** (`/orders/new`), **Order detail** (`/orders/:id`) and **Edit** (`/orders/:id/edit`). Schema in [SCHEMA.md](SCHEMA.md).
+
+**The order-total rule** (the brief said it was in this file; it was only in PLAN.md §5, so it is recorded here): `items total` = sum of item prices excluding Cancelled items; `order total` = items total + courier charge. Integer minor units only. Enforced by triggers and a CHECK, mirrored in `src/orders/totals.ts`. A cancelled order keeps the totals it had when it was cancelled.
+
+Decisions:
+- **Plain order fields instead of a `customers` table.** Your field list puts name, address and contact number on the order, so the proposed `customers` table is not built; "customer" filter = name search. Revisit if you want repeat-customer lookup.
+- **No stock/inventory link yet.** Items name a style, colour and size from the catalog. Reservation/deduction is Phase 3+; nothing here touches stock.
+- **Statuses.** Order: New → In progress → Ready → Dispatched → Completed, plus Cancelled; also Ready → In progress (to fix an item) . Cancel allowed from any unfinished state with a reason. Item: To Do ⇄ Done, either → Cancelled (terminal). Rules are in the database (so they hold for any client) and mirrored in `transitions.ts`: Ready needs every active item Done; Dispatched needs a tracking number; COD completion needs "cash collected" (the Phase 0 default for "Completed"); the last open item cannot be cancelled alone; items change only in New / In progress; Completed and Cancelled orders are read-only. **Admin reopen of a completed order is not built.**
+- **COD collection** is one timestamp (`cod_collected_at`) set with a button, not the full collected/remitted/failed enum from the proposal.
+- **Adult/kids is a field on each item** (needed to pick the size chart); not in your list but sizes cannot be constrained without it.
+- **Size and colour are checked in both places**: the form offers only `offeredSizes` / `offeredColors`, and a DB trigger re-checks on insert and whenever style, group, size or colour change. Editing an old item's price does not re-check, so a later catalog change never blocks an unrelated edit.
+- **Colours: White and Black were seeded** (you named them) and marked available for all five styles as a starting point. Per-style availability was not given to me, so this is an assumption an admin can change on the Catalog page. **Nothing else is seeded: no style is linked to a size chart, so the order form offers no sizes until an admin links charts (Catalog page).** That is the intended "constrained by the catalog" behaviour, not a bug.
+- **"Design / product option"** is a free-text field (≤120 chars); **Design ID** is optional free text even for in-store designs. **Ordered date** defaults to today in the shop time zone, can be back-dated, cannot be in the future, and cannot be changed after creation. **Completed date** is stamped by the server on completion.
+- **Phone validation** is deliberately international-lenient (optional `+`, spaces/dashes/brackets, 7–15 digits), not Sri Lanka-only; tighten if you want a national format.
+- **Edit = one atomic RPC.** `save_order` creates or edits the order and its items in one transaction. Removing a saved item in the form marks it "will be cancelled" (undoable until save); it is cancelled, never deleted. The form sends the `updated_at` it loaded; a stale form is rejected rather than overwriting someone else's change. Concurrent edits to *items* are not detected beyond that.
+- **Staff can create, edit and cancel orders**; there is no delete for anyone. Admins also see an order's history (audit entries; staff cannot read `audit_log`).
+- **Audit:** both tables use the generic `audit_row()` trigger. I replaced that function (`create or replace`) to label status changes `transition` and cancellations `cancel`; other tables' entries are unchanged. No credentials exist in these tables. Note the audit log stores customer name, address and phone like the order itself, admin-read only.
+- **List queries are server-side** (filters, sort, 20 per page, exact count) and the filter state lives in the URL. Search text has filter syntax and LIKE wildcards stripped before it reaches PostgREST (`cleanSearchText`, unit-tested and checked against the real stack). Searching by item design ID is not supported.
+- Sanity cap on money fields: 10,000,000,000 minor units (DB check and form).
+
+Verification (2026-12-12): `npm run typecheck`, `npm run lint`, `npm test` (20 files, 214 tests: 27 new DB/RLS/trigger tests on PGlite, 33 new unit tests for totals, validation, transitions and search, 9 form tests, 14 page tests) and `npm run build` all exit 0. Vitest `testTimeout`/`hookTimeout` raised to 60 s because each DB test boots a fresh PGlite and parallel load made two tests exceed the 10 s default (they passed alone). `dist/` contains no service-role string. Bundle size not re-measured (Vite still warns >500 kB raw).
+Real-stack (local Supabase CLI, `supabase db reset` then all three scripts): `npm run test:e2e` (Phase 1) ALL PASSED, `npm run test:e2e:catalog` ALL PASSED, new `npm run test:e2e:orders` (`integration/orders-e2e.mjs`) 33/33 through real Auth + PostgREST: create via `save_order`, derived total, catalog size rejection, status rules, COD, completed read-only, cancel cascade, list filters/search/sort/pagination as the app builds them, edit, stale-form rejection, audit. (The Phase 1 script uses fixed emails, so it only runs on a freshly reset database.)
+**Not verified:** any visual/responsive check in a real browser (Chromium still cannot start in this WSL distro; see Phase 2 note), so layout at 375/768/1280 px and keyboard focus order are unchecked beyond lint (jsx-a11y) and the component tests; the Deno Edge runtime (unchanged by this phase).
+
+## Phase 2 — Product catalog and size charts (2026-12-12)
+
+Built: migration `20261212000400_catalog.sql` (9 tables, RLS, audit triggers, `offered_sizes()`, seed config), `src/catalog/` (types, constraint logic, data hooks), **Catalog** page (`/catalog`: size/colour preview, styles with per-audience chart link and colour availability, colours, product types) and **Size charts** page (`/size-charts`: chart tabs, size availability, measurement grid, add chart/size/measurement name). Both pages are read-only for staff; admin gets the edit controls.
+
+Decisions:
+- **Styles and charts are decoupled.** The order-form options (Raglan, Oversize Plain, Oversize Printed, Regular Fit, Crop Top) are rows in `product_styles`; charts are separate rows with an adult/kids `audience`; `style_size_charts` links them, one chart per (style, audience), with composite FKs enforcing audience and product-type agreement. This **supersedes the `size_charts.style_id` design** in the earlier SCHEMA.md proposal. Any style can be renamed, added, archived or re-linked without touching charts.
+- **Size constraint = linked chart's available sizes**, small to large, nothing else. No link, archived style/chart, or no available sizes → nothing offered, with a stated reason in the UI (never a silent fallback to adult sizes). Implemented twice on purpose: SQL `offered_sizes()` (for server-side validation when orders land in Phase 4) and `src/catalog/sizes.ts` (for forms).
+- **Seeded vs. not seeded.** Seeded from your message: the T-shirt type, the five style names, adult/kids chart records, adult sizes XS–3XL. **Not seeded:** any measurement value (all null, flagged placeholder, shown as "Placeholder" and with a warning banner), any style↔chart link, any colour, any kids size. You must enter these in the app. Changing the seed names later is done in the UI.
+- **Placeholder rule:** blank cell = placeholder (`value null, is_placeholder true`); entering a value makes it real. DB check forbids a "real" row without a value.
+- **No deletes.** No DELETE grant/policy; sizes use `is_available`, styles/colours/charts/points use `archived_at`, colour availability uses `is_available`. All writes audited.
+- **Staff cannot write** (RLS). RLS-filtered updates affect zero rows without an error, so the client treats "0 rows updated" as a permission failure.
+- Client fetches the whole catalog in one go (tiny dataset) and derives views locally; revisit if it ever grows.
+- Product-type rename/archive UI and style rename/reorder UI are not built (add and archive of styles/colours/charts only).
+
+Verification (2026-12-12): `npm run typecheck`, `npm run lint`, `npm test` (16 files, 130 tests, including 19 new DB/RLS tests on PGlite, 10 size-constraint unit tests and 8 page tests) and `npm run build` all exit 0. Bundle is ~196 kB gzip (Vite still warns >500 kB raw).
+Real-stack verification (2026-12-12, local Supabase CLI 3.6.0): `supabase db reset` applied all four migrations; `npm run test:e2e` still 41/41; new `npm run test:e2e:catalog` (`integration/catalog-e2e.mjs`) 12/12 via real Auth + PostgREST: staff read-only, anon blocked, no delete for admin, link audited, kids chart rejected in the adult slot, `offered_sizes` RPC, all 21 seeded measurements null/placeholder.
+**Not verified:** browser/mobile visual check of the new pages. Playwright's Chromium cannot start in this WSL distro (missing libnspr4/libnss3/libatk; needs `sudo npx playwright install-deps chrome`).
+
+## Phase 1 — Auth, roles, audit (2026-12-12)
+
+Built: migrations (profiles, app_settings, audit_log, RLS, helpers, guards, admin RPCs), four Edge Functions (`username-login`, `request-password-reset`, `admin-create-user`, `admin-update-user`), login / forgot / set-password pages, route guards, Users admin page, role-aware nav, sign out. Setup steps in [SETUP.md](SETUP.md).
+
+Decisions:
+- **User asked for Phase 2; Phase 1 was done first** (user's choice when told Phase 2 depends on profiles, RLS helpers, audit and login).
+- **Auth email = recovery email; username is an alias** resolved server-side. The browser never receives an email. Login errors are one generic 401, and an unknown user still triggers a dummy sign-in to narrow the timing gap (best effort, not a guarantee).
+- **Users are invited, never given a password by an admin.** Signups are disabled; `inviteUserByEmail` lets the user set their own password. Password rules: 10–72 characters.
+- **Writes to roles/activation go through service-role-only SQL RPCs**, called by Edge Functions after they verify the caller's JWT and admin profile. The RPC re-checks the actor and records them for the audit trail (`app.actor_id`). Clients get column-level `UPDATE (display_name)` only, so self-promotion fails even if a policy were loosened (mutation-tested).
+- **`current_role()` renamed `current_app_role()`** (reserved SQL word). `audit_log.row_id` is `text`.
+- **Usernames are immutable** for now (no rename UI).
+- **Handlers use dependency injection** (`supabase/functions/_shared/handlers.ts`) so they are unit-tested and type-checked in Node; `index.ts` and `wire.ts` are thin Deno wiring and are the only unexecuted code.
+- **Deviation from PLAN: no pgTAP.** Docker is not reachable from this WSL distro, so the migrations are tested with PGlite (Postgres in WASM) in `db-tests/`, against a hand-written stub of Supabase's `auth` schema and roles (`db-tests/auth-stub.sql`). Same SQL, same RLS engine, but not Supabase itself.
+- New deps: react-hook-form, zod, @hookform/resolvers, @tanstack/react-query (used now); @electric-sql/pglite (dev).
+- Bundle is ~190 kB gzip in one chunk (Vite warns above 500 kB raw). Code splitting deferred.
+
+Verified 2026-12-12: `npm run typecheck`, `npm run lint`, `npm test` (12 files, 85 tests: 18 DB/RLS on PGlite, 19 Edge Function handler/validation, the rest UI), `npm run build` — all exit 0. A deliberate weakening of the column grant made the self-promotion test fail, as it should. No service-role string in `dist/`.
+
+### Phase 1 verification against a real local Supabase (2026-12-12, CLI 3.6.0 + Docker)
+- `supabase db reset` applied both migrations cleanly on real Supabase Postgres 17.
+- `npm run test:e2e` (`integration/local-e2e.mjs`): **41 of 41 passed** against the real local Auth, PostgREST, Postgres and Mailpit, with the real handler code served from Node. Covered: login (wrong/unknown/correct, no email leak), invite email delivered and its link yields a session redirecting to `SITE_URL/reset-password`, invitee sets own password (Auth rejects <10 chars), staff blocked from admin functions and from self-promotion/audit/settings via PostgREST, anon blocked from profiles and service-only RPCs, deactivation (login refused; still-valid JWT reads nothing), last-admin guard, password reset (identical response for known/email/unknown, email only for real accounts), audit attribution and append-only. This confirmed that `inviteUserByEmail` works with signups disabled.
+- **Bug found and fixed by this run:** the Edge Functions did not boot on Deno because `handlers.ts` imported the bare specifier `@supabase/supabase-js`. Added `supabase/functions/deno.json` import map. Node tests could never have caught this.
+
+### Follow-up changes (2026-12-12)
+- **Verified recovery email:** migration `20261212000300` makes `resolve_account_email` require `auth.users.email_confirmed_at`, so reset emails go only to addresses that accepted an invite. Covered by a DB test and an e2e check.
+- **Remember me:** custom Supabase storage adapter (`src/lib/authStorage.ts`): unticked (default) = `sessionStorage`, ticked = `localStorage`. Default is unticked so shared devices don't keep sessions; flip the default if staff mostly use personal phones.
+- README now has setup, env vars, the username-to-Auth mapping and first-admin bootstrap.
+
+### Still not verified
+- **Deno runtime boot.** After the import-map fix the Edge runtime container still cannot start any function here: it fails downloading `@supabase/supabase-js` from npm with `UnknownIssuer` (Zscaler TLS inspection; the CLI does not forward `DENO_CERT`, and adding the CA to the container's system store had no effect). So `index.ts`, `wire.ts` and the import map's resolution on Deno are unexecuted. Verify on a network without inspection or after deploying.
+- `supabase-js`'s `setSession` and the React login flow in a real browser; mobile/tablet visual check.
+- Hosted-project settings (signups off, redirect URLs, SMTP): local config only.
+- Rate limiting relies on Supabase Auth's built-ins; no CAPTCHA.
+
+## Phase 0 — Foundation (2026-12-11)
+
+Built: Vite + React + TypeScript (strict) scaffold, app shell (skip link, labelled nav, responsive: menu toggle on phones, sidebar from 48rem), placeholder routes labelled with their build phase, reusable Loading/Empty/Error views, design tokens, money helpers, env reader, lazy Supabase client, Vercel SPA config, `supabase init`.
+Not built: auth, database schema, any business feature. Placeholder pages say so.
+
+Decisions:
+- **Defaults adopted for the open questions** (user said "use the defaults"): Completed = dispatched and, for COD, collection collected/remitted; one garment per order item with at most one sticker; staff cannot see vendors, costs or margins; staff have their own real emails (recovery email required). Plan §8 defaults unchanged.
+- **ESLint pinned to v9**: `eslint-plugin-jsx-a11y` (needed for accessibility linting) does not yet support ESLint 10 and npm refused the install without `--force`. Revisit when the plugin supports 10.
+- **Single `tsconfig.json`** (noEmit; Vite does the bundling) instead of project references. `npm run build` = typecheck then `vite build`.
+- **Strictness**: `strict`, `noUncheckedIndexedAccess`, unused locals/params errors.
+- **Contrast is tested**: `src/styles/tokens.test.ts` asserts AA (4.5:1 text, 3:1 focus ring) for every token pair, so palette edits can't silently regress.
+- **Money helpers use string math** (`parseToMinor`) and reject non-integer minor amounts; no floats are stored or accepted.
+- **Supabase client is lazy** and reads only `VITE_SUPABASE_URL` / `VITE_SUPABASE_ANON_KEY`. The only mention of "service-role" in `src`/`dist` is a warning comment in `src/lib/env.ts`; no key or code path uses one (grepped). `.env*` ignored except `.env.example`.
+- **Supabase CLI via `npx supabase`**, not a dependency. `supabase init` generated `config.jsonc` (this CLI version's format); I did not enable its experimental stack.
+- **Libraries deferred until used**: TanStack Query, React Hook Form and Zod are planned but not installed yet, to avoid dead dependencies.
+- `README.md` has an uncommitted CRLF-only change that predates this work; left untouched.
+
+Verified on 2026-12-11: `npm run typecheck`, `npm run lint`, `npm test` (5 files, 23 tests), `npm run build` all exit 0.
+Not verified: visual check at 375/768/1280 px in a real browser; the Vercel deploy.
+
+## Planning (2026-12-11)
+See PLAN.md/SCHEMA.md. Greenfield repo; design proposed, nothing applied.
+
+## UI theme restyle (2026-12-13)
+
+**Decision.** Restyled the whole admin to a neutral, compact theme modelled on the reference dashboard the owner pointed at: page `#f9f9f9`, white bordered surfaces with hairline dividers, ink (`#161618`) primary buttons, 6px controls / 8px cards, a 270px sidebar with a grouped nav, active-pill item and account card, and a white rounded content panel with a sticky 64px header and breadcrumb. Geist Variable (OFL, `@fontsource-variable/geist`) is the body font. Only tokens and patterns were reproduced: no images, no fake data, none of the reference site's assets or heading font. The reference's global search pill is not included because there is nothing to search yet.
+
+**Compactness.** Base text 14px, 36px controls (44px on touch screens via `pointer: coarse`), 40px table rows, hairline row dividers.
+
+**Forms and tabs.** Tabs are now a segmented control (grey track, white active pill, horizontal scroll on phones) with the same markup as before (`ul.tabs > li > button[aria-pressed]`), so every screen got it without logic changes. Inputs get an ink focus ring. The order form's Save/Discard bar is sticky at the bottom so it stays reachable on long forms. Tables keep the card-list layout on phones.
+
+**Contrast.** Muted text, danger text and focus colours were re-checked by `tokens.test.ts` (WCAG AA pairs).
+
+**Not verified.** No browser is available in this WSL (Chromium cannot start), so the look was not checked visually or at phone widths; only typecheck, lint, build and the jsdom tests were run. Please eyeball the screens and report anything off.
+
+## Cleaner screens: info popovers and form order (2026-12-13)
+
+**Decision.** Static explanatory text moved off the pages into small "i" popovers (`src/components/InfoTip.tsx`; click or keyboard to open, Esc or outside click to close, kept inside the viewport; content stays in the DOM, hidden, so a field can reference it with `aria-describedby`). `Field` and the order form's `Select` take a `hint` that now renders as an icon beside the label instead of a line under it (that line used to push inputs out of line). Warnings, validation errors, stock status and empty states stay visible on purpose.
+
+**Form order.** Order form is now: Order details (customer name, contact, delivery address, ordered date, payment type, tracking, note) → Items (each: Garment, Print, Packing, Design, Price) → Extra packing for this order → Courier → Totals. Garment fields run product → product type → size → colour → GSM → fabric → importer → category. Inventory receipt: quantity → cost → supplier → date → note. Reference data add-forms put the tick boxes in one row under the inputs.
+
+**Checked in a real browser.** Windows Chrome headless, driven over the DevTools protocol from WSL, at 1280 and 390 px: order form, inventory (levels, receive, popover open), reference data, price list, orders list, users. Found and fixed: the Menu button showing on desktop, underlined link-buttons, misaligned add-forms. Not yet viewed: order detail with data, Catalog/Size charts, Suppliers/Dashboard placeholders.
+
+## Sidebar toggle, icons, coloured actions, motion (2026-12-13)
+
+**Decision.** The header has a sidebar toggle (one button, `aria-label="Menu"`, `aria-expanded`): on desktop it collapses/expands the sidebar, on phones it opens a drawer over the page with a backdrop. The nav is grouped (Workspace, Setup, Older screens, Admin) with icons from `lucide-react` (MIT, tree-shaken); no new pages were invented for menu items that have no screen. Repeated lines (packing, extra packing, composition) are now a bordered row: select, quantity, and an icon-only remove button (accessible name unchanged, e.g. "Remove packing 1") so nothing wraps off screen; "Add …" actions are dashed blue buttons with a plus icon. Row actions carry colour and icon: Edit (blue), Deactivate (red), Reactivate and Receive (green), Adjust (blue); stock badges Short (red) and Low (amber). Motion follows the reference: page content rises in on route change, drawer slides in, buttons lift on hover and press down on click, inputs animate their focus ring; all disabled under `prefers-reduced-motion`.
+
+**Layout fixes found in the browser.** `.stack`/`.card` grids now use `minmax(0, 1fr)` so wide content (size-chart tables) no longer stretches the whole page on phones; Sign out becomes icon-only on phones; order filters are two columns on tablets/phones and four on desktop; order detail fields flow in a responsive grid and the history list clamps long field lists.
+
+**Checked in Chrome (Windows, headless over CDP) at 1280 and 390 px:** dashboard/suppliers placeholders, catalog, size charts, order form, a real order's detail page and list, drawer open and closed, desktop collapse. Horizontal overflow was measured per page at 390 px: none outside scroll containers (tables, tabs). A sample order (ORD-000001, manual prices, "Sample data for UI check") now exists in the local dev database only.
+
+## Sidebar toggle in the sidebar, fewer screens, reference-style tables, drag to order (2026-12-13)
+
+**Removed.** The older Catalog and Size charts screens and the Suppliers placeholder are gone from the menu and routes (their code and tests deleted). Reference data now covers products, product types, sizes, colours, fabrics and suppliers; the database tables the older screens used are untouched, so legacy orders still open. Menu is now Workspace (Dashboard, Orders, Inventory), Setup (Price list, Reference data), Admin (Users).
+
+**Menu toggle.** Lives in the sidebar header, like the reference. On desktop it collapses the sidebar to an icon rail (labels stay available to screen readers and as tooltips); on phones the sidebar is a drawer opened from a hamburger in the page header.
+
+**Tables.** One look everywhere: a card with a header strip (count, search where the list can be long), the table at full width, and a footer "Showing n of m" with Previous / 1 / 2 / Next (Orders uses the same footer with its server-side paging). Rows get the reference hover: an ink bar slides in on the left. On phones tables still become card lists. `src/components/TableCard.tsx` holds the shared pieces.
+
+**Drag to order.** The "Order" number column and field are gone from every reference-data list. Rows have a grip handle and are arranged by dragging (pointer, touch or keyboard: Tab to the handle, Space, arrow keys, Space) using `@dnd-kit` (MIT). A drop rewrites `sort_order` as 1..n for the list in one batch; new entries go to the end. Dragging is off while a search filter is active, and a list is paged at 50 rows (drag works within a page). Orders, price list and pickers already sorted by `sort_order`, so they follow the new order automatically.
+
+**Verified in Chrome:** dragging "ziplock bag" to the top of Packing items persisted (order after: ziplock bag, courier bag, cloth tag, tag code). Rail, tables and footers checked at 1280 px.

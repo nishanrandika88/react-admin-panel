@@ -1,0 +1,104 @@
+import type { Audience } from '../catalog/types'
+
+export const ORDER_STATUSES = ['new', 'in_progress', 'ready', 'dispatched', 'completed', 'cancelled'] as const
+export type OrderStatus = (typeof ORDER_STATUSES)[number]
+export const ORDER_STATUS_LABEL: Record<OrderStatus, string> = {
+  new: 'New', in_progress: 'In progress', ready: 'Ready', dispatched: 'Dispatched', completed: 'Completed', cancelled: 'Cancelled',
+}
+
+export const ITEM_STATUSES = ['todo', 'done', 'cancelled'] as const
+export type ItemStatus = (typeof ITEM_STATUSES)[number]
+export const ITEM_STATUS_LABEL: Record<ItemStatus, string> = { todo: 'To Do', done: 'Done', cancelled: 'Cancelled' }
+
+export type PaymentType = 'paid' | 'cod'
+export const PAYMENT_LABEL: Record<PaymentType, string> = { paid: 'Paid', cod: 'COD' }
+
+export type DesignSource = 'custom' | 'in_store'
+export const DESIGN_SOURCE_LABEL: Record<DesignSource, string> = { custom: 'Custom', in_store: 'In-store' }
+
+/** Label used everywhere for the courier reference, so staff never wonder which number goes here. */
+export const TRACKING_LABEL = 'Courier tracking / consignment no.'
+
+export interface Order {
+  id: string
+  display_id: string
+  ordered_date: string
+  customer_name: string
+  address: string
+  contact_number: string
+  courier_charge_minor: number
+  payment_type: PaymentType
+  tracking_number: string | null
+  note: string | null
+  status: OrderStatus
+  cod_collected_at: string | null
+  completed_at: string | null
+  cancelled_at: string | null
+  cancel_reason: string | null
+  currency_code: string
+  currency_minor_digits: number
+  items_total_minor: number
+  order_total_minor: number
+  /** 'legacy' = created before pricing existed: margin 0, typed prices, not repriced */
+  pricing_mode: 'legacy' | 'catalog'
+  margin_percent: number
+  margin_minor: number
+  courier_partner_id: string | null
+  courier_lane_id: string | null
+  courier_category_id: string | null
+  weight_kg: number | null
+  courier_override_minor: number | null
+  courier_reason: string | null
+  courier_source: 'rate' | 'override' | null
+  courier_first_kg_minor: number | null
+  courier_additional_kg_minor: number | null
+  courier_extra_kg: number | null
+  /** packing used once for the whole order (e.g. courier bag): snapshot lines and their total */
+  extra_packing: { packing_item_id: string; name: string; quantity: number; unit_price_minor: number | null }[]
+  extra_packing_minor: number
+  extra_packing_manual_minor: number | null
+  extra_packing_reason: string | null
+  created_at: string
+  /** Kept as the raw string from the server: save_order compares it at microsecond precision. */
+  updated_at: string
+}
+
+export interface OrderItem {
+  id: string
+  order_id: string
+  line_no: number
+  /** legacy items only (orders created before pricing existed) */
+  style_id: string | null
+  audience: Audience | null
+  size_label: string | null
+  color_id: string
+  price_minor: number
+  category_id: string | null
+  product_id: string | null
+  variant_id: string | null
+  size_id: string | null
+  gsm_id: string | null
+  fabric_id: string | null
+  importer_id: string | null
+  print_type_id: string | null
+  print_size_id: string | null
+  print_location_id: string | null
+  packing: { packing_item_id: string; name: string; quantity: number; unit_price_minor: number | null }[]
+  tshirt_price_minor: number | null
+  print_price_minor: number | null
+  packaging_price_minor: number | null
+  tshirt_manual_minor: number | null
+  print_manual_minor: number | null
+  packaging_manual_minor: number | null
+  manual_reason: string | null
+  design_option: string | null
+  design_id: string | null
+  design_source: DesignSource
+  status: ItemStatus
+  done_at: string | null
+  cancelled_at: string | null
+}
+
+export type OrderSummary = Pick<Order,
+  'id' | 'display_id' | 'ordered_date' | 'customer_name' | 'contact_number' | 'payment_type' | 'status' | 'order_total_minor' |
+  'currency_code' | 'currency_minor_digits' | 'tracking_number' | 'completed_at'>

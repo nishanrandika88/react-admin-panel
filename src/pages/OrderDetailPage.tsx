@@ -1,0 +1,222 @@
+import { useState } from 'react'
+import { Link, useParams } from 'react-router-dom'
+import { useCatalog, useIsAdmin } from '../catalog/api'
+import { useReference } from '../reference/api'
+import { AUDIENCE_LABEL } from '../catalog/types'
+import { EmptyState, ErrorState, LoadingState } from '../components/StateViews'
+import { formatDateOnly, formatDateTime } from '../lib/format'
+import { formatMinor } from '../lib/money'
+import { useDisplayPrefs } from '../settings/api'
+import { todayIn, useOrder, useOrderAction, useOrderHistory, useShopSettings, type OrderPatch } from '../orders/api'
+import { itemChangeBlocker, itemsEditable, ORDER_TRANSITIONS, isFinished, transitionBlockers } from '../orders/transitions'
+import { DESIGN_SOURCE_LABEL, ITEM_STATUS_LABEL, ORDER_STATUS_LABEL, PAYMENT_LABEL, TRACKING_LABEL, type OrderStatus } from '../orders/types'
+import { StatusBadge } from './OrdersPage'
+import { Panel } from '../components/Panel'
+import { ArrowLeft, Pencil } from 'lucide-react'
+
+export function OrderDetailPage() {
+  const { id } = useParams()
+  const detail = useOrder(id)
+  const catalog = useCatalog()
+  const ref = useReference()
+  const settings = useShopSettings()
+  const prefs = useDisplayPrefs()
+  const isAdmin = useIsAdmin()
+  const history = useOrderHistory(id, isAdmin)
+  const action = useOrderAction(id ?? '')
+  const [error, setError] = useState<string | null>(null)
+  const [cancelling, setCancelling] = useState(false)
+  const [reason, setReason] = useState('')
+
+  if (detail.isPending || catalog.isPending || ref.isPending || settings.isPending) return <><h1>Order</h1><LoadingState label="Loading order…" /></>
+  if (detail.isError || catalog.isError || ref.isError || settings.isError) {
+    return <><h1>Order</h1><ErrorState message="Could not load this order. Check your connection and try again." onRetry={() => { void detail.refetch(); void catalog.refetch(); void ref.refetch(); void settings.refetch() }} /></>
+  }
+  if (!detail.data) return <><h1>Order</h1><EmptyState title="Order not found">It may not exist or you may not have access. <Link to="/orders">Back to orders</Link></EmptyState></>
+
+  const { order: o, items } = detail.data
+  const cat = catalog.data
+  const tz = settings.data.timezone
+  const money = (n: number) => formatMinor(n, o.currency_code, o.currency_minor_digits)
+  const day = (iso: string | null) => (iso ? todayIn(tz, new Date(iso)) : '—')
+  const tb = ref.data?.tables ?? {}
+  const nameOf = (table: string, rid: string | null, field = 'name') => (rid ? String(tb[table]?.find((r) => r.id === rid)?.[field] ?? 'Unknown') : '')
+  const colorName = (cid: string) => cat.colors.find((c) => c.id === cid)?.name ?? nameOf('colors', cid)
+  const legacyOrder = o.pricing_mode === 'legacy'
+  const productLine = (it: (typeof items)[number]) => it.style_id
+    ? <>{cat.styles.find((s) => s.id === it.style_id)?.name ?? 'Unknown style'} <span className="muted">({it.audience ? AUDIENCE_LABEL[it.audience] : ''})</span></>
+    : <>{nameOf('products', it.product_id)} <span className="muted">({nameOf('product_variants', it.variant_id)})</span></>
+  const detailLine = (it: (typeof items)[number]) => it.style_id
+    ? <>{colorName(it.color_id)} · {it.size_label}</>
+    : <>{colorName(it.color_id)} · {nameOf('sizes', it.size_id, 'label')} · {nameOf('gsm_options', it.gsm_id, 'label')} GSM · {nameOf('fabrics', it.fabric_id)}</>
+  const printLine = (it: (typeof items)[number]) => it.style_id ? null
+    : <div className="muted">Print: {nameOf('print_types', it.print_type_id)}{it.print_size_id ? ` · ${nameOf('print_sizes', it.print_size_id)}` : ''}{it.print_location_id ? ` · ${nameOf('print_locations', it.print_location_id)}` : ''}</div>
+  const activeCount = items.filter((i) => i.status !== 'cancelled').length
+  const finished = isFinished(o.status)
+
+  const run = async (p: OrderPatch) => {
+    setError(null)
+    try { await action.mutateAsync(p); return true } catch (e) { setError((e as Error).message); return false }
+  }
+  const moves = ORDER_TRANSITIONS[o.status].filter((s): s is OrderStatus => s !== 'cancelled')
+  const confirmCancel = async () => {
+    if (await run({ kind: 'status', status: 'cancelled', cancelReason: reason })) { setCancelling(false); setReason('') }
+  }
+  const cancelBlockers = transitionBlockers(o, items, 'cancelled', reason)
+
+  return (
+    <div className="stack">
+      <div className="page-head">
+        <h1>{o.display_id} <StatusBadge status={o.status} /></h1>
+        <div className="row-actions">
+          <Link className="btn" to="/orders"><ArrowLeft size={16} aria-hidden="true" />All orders</Link>
+          {!finished && <Link className="btn btn--primary" to={`/orders/${o.id}/edit`}><Pencil size={16} aria-hidden="true" />Edit order</Link>}
+        </div>
+      </div>
+      {error && <p role="alert" className="form-error">{error}</p>}
+
+      <Panel id="sum" title="Order details" summary={`${o.customer_name} · ${o.contact_number}`}>
+        <dl className="details">
+          <div><dt>Customer</dt><dd>{o.customer_name}</dd></div>
+          <div><dt>Contact number</dt><dd>{o.contact_number}</dd></div>
+          <div><dt>Delivery address</dt><dd className="pre">{o.address}</dd></div>
+          <div><dt>Ordered date</dt><dd>{formatDateOnly(o.ordered_date, prefs.format)}</dd></div>
+          <div><dt>Payment</dt><dd>{PAYMENT_LABEL[o.payment_type]}{o.payment_type === 'cod' && (o.cod_collected_at ? ` — cash collected ${day(o.cod_collected_at)}` : ' — cash not yet collected')}</dd></div>
+          <div><dt>{TRACKING_LABEL}</dt><dd>{o.tracking_number ?? <span className="muted">Not entered yet</span>}</dd></div>
+          <div><dt>Completed date</dt><dd>{o.completed_at ? day(o.completed_at) : <span className="muted">Not completed</span>}</dd></div>
+          {o.status === 'cancelled' && <div><dt>Cancelled</dt><dd>{day(o.cancelled_at)} — {o.cancel_reason}</dd></div>}
+          {o.note && <div><dt>Note</dt><dd className="pre">{o.note}</dd></div>}
+        </dl>
+      </Panel>
+
+      <Panel id="items-h" title="Items" summary={`${activeCount} of ${items.length} item${items.length === 1 ? '' : 's'} active`}>
+        <div className="stack">
+        <div className="table-wrap">
+          <table className="cards-on-phone">
+            <caption className="sr-only">Items in {o.display_id}</caption>
+            <thead><tr><th scope="col">No.</th><th scope="col">Product</th><th scope="col">Colour / size</th><th scope="col">Design</th><th scope="col">Status</th><th scope="col" className="num">Price</th><th scope="col"><span className="sr-only">Actions</span></th></tr></thead>
+            <tbody>
+              {items.map((it) => {
+                const toggle = it.status === 'done' ? 'todo' : 'done'
+                const blockToggle = it.status === 'cancelled' ? 'x' : itemChangeBlocker(o.status, it, toggle, activeCount)
+                const blockCancel = it.status === 'cancelled' ? 'x' : itemChangeBlocker(o.status, it, 'cancelled', activeCount)
+                return (
+                  <tr key={it.id} className={it.status === 'cancelled' ? 'row--cancelled' : undefined}>
+                    <td data-label="No.">{it.line_no}</td>
+                    <td data-label="Product">{productLine(it)}</td>
+                    <td data-label="Colour / size">{detailLine(it)}{printLine(it)}</td>
+                    <td data-label="Design">{DESIGN_SOURCE_LABEL[it.design_source]}{it.design_id ? ` · ID ${it.design_id}` : ''}{it.design_option ? <div className="muted">{it.design_option}</div> : null}</td>
+                    <td data-label="Status"><span className={`badge badge--item-${it.status}`}>{ITEM_STATUS_LABEL[it.status]}</span></td>
+                    <td data-label="Price" className="num">{money(it.price_minor)}
+                      {it.style_id ? null : (
+                        <div className="muted">
+                          T-shirt {money(it.tshirt_price_minor ?? 0)}{it.tshirt_manual_minor !== null ? ' (manual)' : ''} · Print {money(it.print_price_minor ?? 0)}{it.print_manual_minor !== null ? ' (manual)' : ''} · Packaging {money(it.packaging_price_minor ?? 0)}{it.packaging_manual_minor !== null ? ' (manual)' : ''}
+                          {it.packing.length > 0 && <div>{it.packing.map((p) => `${p.name} x${p.quantity}`).join(', ')}</div>}
+                          {it.manual_reason && <div>Manual price reason: {it.manual_reason}</div>}
+                        </div>
+                      )}
+                    </td>
+                    <td data-label="Actions">
+                      {it.status !== 'cancelled' && itemsEditable(o.status) && (
+                        <span className="row-actions">
+                          <button type="button" className="btn" disabled={!!blockToggle || action.isPending} title={blockToggle ?? undefined}
+                            onClick={() => void run({ kind: 'item', itemId: it.id, status: toggle })}>
+                            {it.status === 'done' ? `Reopen item ${it.line_no}` : `Mark item ${it.line_no} done`}
+                          </button>
+                          <button type="button" className="btn" disabled={!!blockCancel || action.isPending} title={blockCancel ?? undefined}
+                            onClick={() => void run({ kind: 'item', itemId: it.id, status: 'cancelled' })}>
+                            Cancel item {it.line_no}
+                          </button>
+                        </span>
+                      )}
+                    </td>
+                  </tr>
+                )
+              })}
+            </tbody>
+          </table>
+        </div>
+        {o.extra_packing.length > 0 && (
+          <div className="subpanel">
+            <h3>Extra packing</h3>
+            <p>{o.extra_packing.map((p) => `${p.name} x${p.quantity}`).join(', ')} — {money(o.extra_packing_minor)}{o.extra_packing_manual_minor !== null ? ' (manual)' : ''}</p>
+            {o.extra_packing_reason && <p className="muted">Manual price reason: {o.extra_packing_reason}</p>}
+          </div>
+        )}
+        </div>
+      </Panel>
+
+      <section className="card totals" aria-label="Totals">
+          <dl className="totals__list">
+            <div><dt>Subtotal</dt><dd>{money(o.items_total_minor)}</dd></div>
+            {o.extra_packing_minor > 0 && <div><dt>Extra packing</dt><dd>{money(o.extra_packing_minor)}</dd></div>}
+            {!legacyOrder && <div><dt>Margin ({o.margin_percent}%)</dt><dd>{money(o.margin_minor)}</dd></div>}
+            <div><dt>Courier charge{o.courier_source === 'override' ? ' (manual)' : ''}</dt><dd>{money(o.courier_charge_minor)}</dd></div>
+            <div className="totals__grand"><dt>Order total</dt><dd>{money(o.order_total_minor)}</dd></div>
+          </dl>
+          {o.courier_source === 'rate' && <p className="muted">Courier: {o.weight_kg} kg — first kg {money(o.courier_first_kg_minor ?? 0)} + {o.courier_extra_kg} extra kg x {money(o.courier_additional_kg_minor ?? 0)}.</p>}
+          {o.courier_source === 'override' && <p className="muted">Manual courier charge. Reason: {o.courier_reason}</p>}
+          {legacyOrder && <p className="muted">Created before automatic pricing; prices are as typed then and no margin applies.</p>}
+          {o.status === 'cancelled' && <p className="muted">Totals are as they were when the order was cancelled.</p>}
+      </section>
+
+      {!finished && (
+        <Panel id="act" title="Move this order on" summary={`Now ${ORDER_STATUS_LABEL[o.status]}`}>
+          {moves.map((to) => {
+            const why = transitionBlockers(o, items, to)
+            return (
+              <div key={to} className="action-row">
+                <button type="button" className="btn btn--primary" disabled={why.length > 0 || action.isPending} aria-describedby={why.length ? `why-${to}` : undefined}
+                  onClick={() => void run({ kind: 'status', status: to })}>
+                  {to === 'in_progress' && o.status === 'ready' ? 'Move back to In progress' : `Mark as ${ORDER_STATUS_LABEL[to]}`}
+                </button>
+                {why.length > 0 && <span id={`why-${to}`} className="muted">{why[0]}</span>}
+              </div>
+            )
+          })}
+          {o.payment_type === 'cod' && (
+            <div className="action-row">
+              <button type="button" className="btn" disabled={action.isPending} onClick={() => void run({ kind: 'cod', collected: !o.cod_collected_at })}>
+                {o.cod_collected_at ? 'Undo: COD cash collected' : 'Mark COD cash collected'}
+              </button>
+            </div>
+          )}
+          {!cancelling ? (
+            <div className="action-row"><button type="button" className="btn" onClick={() => setCancelling(true)}>Cancel this order…</button></div>
+          ) : (
+            <div className="cancel-box" role="group" aria-label="Cancel order">
+              <p>Cancelling keeps the order and its history, marks every open item Cancelled, and cannot be undone.</p>
+              <div className="field">
+                <label htmlFor="cancel-reason">Reason for cancelling</label>
+                <textarea id="cancel-reason" rows={2} value={reason} onChange={(e) => setReason(e.target.value)} maxLength={400} />
+              </div>
+              <div className="row-actions">
+                <button type="button" className="btn btn--danger" disabled={cancelBlockers.length > 0 || action.isPending} onClick={() => void confirmCancel()}>Cancel order</button>
+                <button type="button" className="btn" onClick={() => { setCancelling(false); setReason('') }}>Keep order</button>
+              </div>
+              {cancelBlockers.length > 0 && <p className="muted">{cancelBlockers[0]}</p>}
+            </div>
+          )}
+        </Panel>
+      )}
+
+      {isAdmin && (
+        <Panel id="hist" title="History" summary={history.data ? `${history.data.length} change${history.data.length === 1 ? '' : 's'}` : undefined}>
+          {history.isPending ? <LoadingState label="Loading history…" />
+            : history.isError ? <ErrorState message="Could not load the history." onRetry={() => void history.refetch()} />
+            : history.data.length === 0 ? <EmptyState title="No history yet" />
+            : (
+              <ul className="history">
+                {history.data.map((h) => (
+                  <li key={h.id}>
+                    <strong>{h.action}</strong> by {h.actor} on {formatDateTime(h.at, tz, prefs.format)}
+                    <div className="muted">{h.new_data ? Object.keys(h.new_data).filter((k) => k !== 'id').join(', ') : ''}{h.new_data?.status ? ` → ${String(h.new_data.status).replace('_', ' ')}` : ''}</div>
+                  </li>
+                ))}
+              </ul>
+            )}
+        </Panel>
+      )}
+    </div>
+  )
+}

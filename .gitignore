@@ -1,0 +1,14 @@
+node_modules
+dist
+coverage
+*.local
+.env
+.env.*
+!.env.example
+.vercel
+.DS_Store
+supabase/.temp
+supabase/.branches
+
+# local-only corporate CA for Edge runtime (never commit)
+supabase/functions/_local-ca/
