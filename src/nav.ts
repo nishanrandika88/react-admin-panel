@@ -7,12 +7,14 @@ export interface NavItem {
   /** Sidebar section heading. */
   group: 'Workspace' | 'Setup' | 'Admin'
   /** Key into the icon map in AppShell. */
-  icon: 'dashboard' | 'orders' | 'inventory' | 'prices' | 'reference' | 'users' | 'settings'
+  icon: 'dashboard' | 'products' | 'customers' | 'orders' | 'inventory' | 'prices' | 'reference' | 'users' | 'settings'
 }
 
 export const NAV_ITEMS: NavItem[] = [
   { to: '/', label: 'Dashboard', phase: 5, group: 'Workspace', icon: 'dashboard' },
+  { to: '/products', label: 'Products', phase: 1, group: 'Workspace', icon: 'products' },
   { to: '/orders', label: 'Orders', phase: 4, group: 'Workspace', icon: 'orders' },
+  { to: '/customers', label: 'Customers', phase: 1, group: 'Workspace', icon: 'customers' },
   { to: '/inventory', label: 'Inventory', phase: 3, group: 'Workspace', icon: 'inventory' },
   { to: '/prices', label: 'Price list', phase: 3, group: 'Setup', icon: 'prices' },
   { to: '/reference', label: 'Reference data', phase: 3, group: 'Setup', icon: 'reference' },

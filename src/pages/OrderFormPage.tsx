@@ -83,7 +83,7 @@ export function OrderFormPage({ mode }: { mode: 'create' | 'edit' }) {
   return (
     <>
       <h1>{mode === 'edit' ? `Edit ${detail.data?.order.display_id}` : title}</h1>
-      <OrderForm
+      <OrderForm recognizeCustomers
         mode={mode}
         defaults={defaults}
         tables={tables}

@@ -2,6 +2,7 @@ import { zodResolver } from '@hookform/resolvers/zod'
 import { Check, Plus, Trash2, X } from 'lucide-react'
 import { useId, useMemo, useState, type ReactNode } from 'react'
 import { useFieldArray, useForm, useWatch, type Control, type FieldErrors, type Resolver, type UseFormRegister, type UseFormSetValue } from 'react-hook-form'
+import { useCustomerByPhone } from '../customers/api'
 import { InfoTip } from '../components/InfoTip'
 import { Panel } from '../components/Panel'
 import { Field } from '../components/Field'
@@ -46,6 +47,8 @@ interface Props {
   extrasSaved?: { key: string; total: number }
   /** stock_key -> on hand, to show what is in stock while choosing (a hint only; orders are never blocked) */
   stock?: Map<string, number>
+  /** offer the saved name and address when the typed number belongs to a returning customer (needs the query client) */
+  recognizeCustomers?: boolean
 }
 
 type Err = { message?: string } | undefined
@@ -90,6 +93,20 @@ function StockHint({ v, isNone, stock, tables }: { v: ItemFormValues; isNone: bo
       In stock: {parts.map((p) => `${p.label} ${p.n}`).join(' · ')}.
       {short.length > 0 && ` ${short.map((p) => p.label).join(', ')} ${short.length === 1 ? 'is' : 'are'} out of stock. You can still save the order.`}
     </p>
+  )
+}
+
+/** Offers the saved name and address when the typed number belongs to a returning customer. */
+function ReturningCustomer({ phone, name, address, onUse }: { phone: string; name: string; address: string; onUse: (c: { name: string; address: string }) => void }) {
+  const q = useCustomerByPhone(phone)
+  const c = q.data
+  if (!c) return null
+  const same = c.name.trim() === name.trim() && c.address.trim() === address.trim()
+  return (
+    <div className="span-all card--note" role="status">
+      <strong>Returning customer {c.display_id}:</strong> {c.name}{c.address ? `, ${c.address}` : ''}.{' '}
+      {same ? 'These details are already filled in.' : <button type="button" className="btn btn--small" onClick={() => onUse({ name: c.name, address: c.address })}>Use these details</button>}
+    </div>
   )
 }
 
@@ -242,7 +259,7 @@ function ItemCard({ index, canRemoveNow, tables, control, register, setValue, er
   )
 }
 
-export function OrderForm({ mode, defaults, tables, currency, marginPercent, today, onSubmit, onCancel, itemsLocked = false, legacy = false, courierSaved, extrasSaved, stock }: Props) {
+export function OrderForm({ mode, defaults, tables, currency, marginPercent, today, onSubmit, onCancel, itemsLocked = false, legacy = false, courierSaved, extrasSaved, stock, recognizeCustomers = false }: Props) {
   const editing = mode === 'edit'
   const schema = useMemo(() => makeOrderSchema({ minorDigits: currency.digits, tables, today, editing, legacy, courierSaved, extrasSaved }), [currency.digits, tables, today, editing, legacy, courierSaved, extrasSaved])
   const { register, control, handleSubmit, setValue, formState: { errors, isSubmitting, submitCount } } = useForm<OrderFormValues>({
@@ -283,6 +300,8 @@ export function OrderForm({ mode, defaults, tables, currency, marginPercent, tod
         <div className="form-grid form-grid--3">
           <Field label="Customer name" autoComplete="off" error={errors.customer_name?.message} {...register('customer_name')} />
           <Field label="Contact number" type="tel" inputMode="tel" autoComplete="off" error={errors.contact_number?.message} hint="7 to 15 digits. A leading + is fine." {...register('contact_number')} />
+          {recognizeCustomers && !editing && !legacy && <ReturningCustomer phone={w.contact_number ?? ''} name={w.customer_name ?? ''} address={w.address ?? ''}
+            onUse={(c) => { setValue('customer_name', c.name, { shouldDirty: true }); if (c.address) setValue('address', c.address, { shouldDirty: true }) }} />}
           <div className="field span-all">
             <div className="field__label"><label htmlFor="of-address">Delivery address</label></div>
             <textarea id="of-address" rows={2} aria-invalid={errors.address ? true : undefined} aria-describedby={errors.address ? 'of-address-err' : undefined} {...register('address')} />
