@@ -376,3 +376,11 @@ See PLAN.md/SCHEMA.md. Greenfield repo; design proposed, nothing applied.
 - **Finding duplicates.** The *Possible duplicates* tab lists active customers who share a name (ignoring case and spacing). Admins can also merge any customer from its row, choosing who to keep.
 - **Who.** Admins merge; staff can see the duplicates but not merge.
 - **Not done yet:** un-merge, matching on similar (not identical) names or addresses, merging more than two at once.
+
+## Unused picture files cleanup
+
+- **What counts as unused.** A file in the private `product-images` bucket that no `product_images` record (live *or* archived) points at, and that is more than a day old, so an upload still in progress is never caught. Archived records keep their files because they are history.
+- **Looks first, deletes only on a click.** Two admin-only functions, `list_orphan_images()` and `confirm_orphan_images(paths)`, only read. They never change data.
+- **Deleting goes through the Storage API**, not SQL: deleting `storage.objects` rows in SQL would leave the real file behind. The app first asks the server to re-check the chosen files (so one attached in the meantime is skipped), then removes only those. At most 500 at a time.
+- **Where.** Settings, admin only, a manual "Look for unused files" button (no automatic scan, no scheduled deletion).
+- **Not done yet:** a scheduled sweep, file sizes in the list, previewing a file before removing it.

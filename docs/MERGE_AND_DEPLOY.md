@@ -12,6 +12,7 @@ Eight branches, each built on the one before. **Do them in this order; do not sk
 | 6 | `feat/production` | Press queue, QC, rework, scrap (off until an admin turns it on) | `20261219000600` |
 | 7 | `feat/nav-ci` | Grouped sidebar, GitHub Actions CI | none |
 | 8 | `feat/customer-merge` | Merge duplicate customers (admin), merged numbers lead to the kept customer | `20261219000700` |
+| 9 | `feat/orphan-pictures` | Admin tool in Settings to find and remove unused picture files | `20261219000800` |
 
 ## What changes for the people using the app
 
@@ -36,7 +37,7 @@ Read this before you merge so nothing surprises you or your staff.
 - [ ] Check Database → Backups in the Supabase dashboard so you know what the plan keeps and for how long.
 - [ ] Pick a quiet time. The migrations are quick and additive (nothing is dropped or deleted), but the backfills touch every order.
 - [ ] Tell staff the app may be briefly unavailable and what changes (see above).
-- [ ] All eight branches are pushed and, ideally, each pull request has a green CI run.
+- [ ] All nine branches are pushed and, ideally, each pull request has a green CI run.
 - [ ] You have clicked through the app locally on the final branch (see "Quick local check" below). Only automated tests have been run so far; nobody has used these screens in a browser.
 
 ## Step 1: merge the branches into `main`, in order
@@ -51,6 +52,7 @@ Merge one branch at a time, oldest first. Open a pull request for each branch (b
 - [ ] 6. `feat/production`
 - [ ] 7. `feat/nav-ci`
 - [ ] 8. `feat/customer-merge`
+- [ ] 9. `feat/orphan-pictures`
 
 Merging into `main` may start a Vercel deployment of the **new frontend**. If `main` deploys automatically, **do step 2 (migrations) first**, or pause Vercel's production deployments while you merge. The new screens expect the new tables; without the migrations they show "could not load" errors. The reverse is safe: the migrations on their own do not break the old frontend (they only add things), with one exception: the old frontend cannot verify bank transfers, so it cannot dispatch **new** bank-transfer orders. Keep that gap short.
 
@@ -63,7 +65,7 @@ Easiest safe order: backup → migrations → merge/deploy.
   supabase link --project-ref <ref>
   supabase db push --dry-run
   ```
-  It should list exactly the seven files `20261219000100` to `20261219000700`, and nothing else. If it lists anything else, stop and find out why.
+  It should list exactly the eight files `20261219000100` to `20261219000800`, and nothing else. If it lists anything else, stop and find out why.
 - [ ] Apply them:
   ```bash
   supabase db push

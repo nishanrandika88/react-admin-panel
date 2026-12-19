@@ -1,6 +1,7 @@
 import { ImagePlus, Trash2 } from 'lucide-react'
 import { useEffect, useMemo, useRef, useState, type FormEvent } from 'react'
 import { InfoTip } from '../components/InfoTip'
+import { OrphanCard } from '../products/OrphanCard'
 import { ErrorState, LoadingState } from '../components/StateViews'
 import { DATE_FORMAT_LABEL, isDateFormat, type DateFormat } from '../lib/format'
 import { logoUrl, useAppSettings, useRemoveLogo, useReplaceLogo, useSaveSettings, type AppSettings } from '../settings/api'
@@ -168,6 +169,7 @@ export function SettingsPage() {
           <div className="stack">
             <SettingsForm settings={q.data} />
             <LogoCard settings={q.data} />
+            <OrphanCard />
           </div>
         )}
     </>
