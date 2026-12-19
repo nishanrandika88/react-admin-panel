@@ -8,6 +8,7 @@ import { formatDateOnly, formatDateTime } from '../lib/format'
 import { formatMinor } from '../lib/money'
 import { useDisplayPrefs } from '../settings/api'
 import { todayIn, useOrder, useOrderAction, useOrderHistory, useShopSettings, type OrderPatch } from '../orders/api'
+import { TracksPanel } from '../orders/TracksPanel'
 import { itemChangeBlocker, itemsEditable, ORDER_TRANSITIONS, isFinished, transitionBlockers } from '../orders/transitions'
 import { DESIGN_SOURCE_LABEL, ITEM_STATUS_LABEL, ORDER_STATUS_LABEL, PAYMENT_LABEL, TRACKING_LABEL, type OrderStatus } from '../orders/types'
 import { StatusBadge } from './OrdersPage'
@@ -88,6 +89,8 @@ export function OrderDetailPage() {
           {o.note && <div><dt>Note</dt><dd className="pre">{o.note}</dd></div>}
         </dl>
       </Panel>
+
+      <TracksPanel o={o} isAdmin={isAdmin} day={day} setError={setError} />
 
       <Panel id="items-h" title="Items" summary={`${activeCount} of ${items.length} item${items.length === 1 ? '' : 's'} active`}>
         <div className="stack">

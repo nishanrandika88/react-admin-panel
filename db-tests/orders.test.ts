@@ -286,6 +286,7 @@ describe('status transitions', () => {
     const id = await create()
     await as(staff, "update public.order_items set status='done' where order_id=$1", [id])
     await setStatus(staff, id, 'in_progress'); await setStatus(staff, id, 'ready')
+    await as(staff, "select public.verify_payment($1, 'SLIP-1')", [id])        // a bank transfer must be verified before dispatch
     await setStatus(staff, id, 'dispatched', ", tracking_number='CN-PLACEHOLDER-1'")
     await setStatus(staff, id, 'completed')
     const r = await row(id)
@@ -319,6 +320,7 @@ describe('status transitions', () => {
     const id = await create()
     await as(staff, "update public.order_items set status='done' where order_id=$1", [id])
     for (const s of ['in_progress', 'ready']) await setStatus(staff, id, s)
+    await as(staff, "select public.verify_payment($1, 'SLIP-2')", [id])
     await setStatus(staff, id, 'dispatched', ", tracking_number='CN-2'")
     await setStatus(staff, id, 'completed')
     await fails(as(staff, "update public.orders set note='x' where id=$1", [id]), /completed order cannot be changed/)

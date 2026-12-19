@@ -13,6 +13,16 @@ export const ITEM_STATUS_LABEL: Record<ItemStatus, string> = { todo: 'To Do', do
 export type PaymentType = 'paid' | 'cod'
 export const PAYMENT_LABEL: Record<PaymentType, string> = { paid: 'Paid', cod: 'COD' }
 
+/** Payment track. Bank transfers: awaiting verification -> paid. COD: expected -> collected (by the courier) -> remitted (paid to us). */
+export const PAYMENT_STATUSES = ['awaiting_verification', 'paid', 'cod_expected', 'cod_collected', 'cod_remitted'] as const
+export type PaymentStatus = (typeof PAYMENT_STATUSES)[number]
+export const PAYMENT_STATUS_LABEL: Record<PaymentStatus, string> = {
+  awaiting_verification: 'Awaiting verification', paid: 'Paid', cod_expected: 'COD: cash expected', cod_collected: 'COD: courier has the cash', cod_remitted: 'COD: cash received',
+}
+export const DELIVERY_STATUSES = ['not_shipped', 'in_transit', 'delivered', 'failed'] as const
+export type DeliveryStatus = (typeof DELIVERY_STATUSES)[number]
+export const DELIVERY_STATUS_LABEL: Record<DeliveryStatus, string> = { not_shipped: 'Not shipped', in_transit: 'In transit', delivered: 'Delivered', failed: 'Delivery failed' }
+
 export type DesignSource = 'custom' | 'in_store'
 export const DESIGN_SOURCE_LABEL: Record<DesignSource, string> = { custom: 'Custom', in_store: 'In-store' }
 
@@ -32,6 +42,13 @@ export interface Order {
   note: string | null
   status: OrderStatus
   cod_collected_at: string | null
+  payment_status: PaymentStatus
+  payment_reference: string | null
+  payment_verified_at: string | null
+  delivery_status: DeliveryStatus
+  delivered_at: string | null
+  delivery_note: string | null
+  cod_remittance_id: string | null
   completed_at: string | null
   cancelled_at: string | null
   cancel_reason: string | null
@@ -104,4 +121,4 @@ export interface OrderItem {
 
 export type OrderSummary = Pick<Order,
   'id' | 'display_id' | 'ordered_date' | 'customer_name' | 'contact_number' | 'payment_type' | 'status' | 'order_total_minor' |
-  'currency_code' | 'currency_minor_digits' | 'tracking_number' | 'completed_at'>
+  'currency_code' | 'currency_minor_digits' | 'tracking_number' | 'completed_at' | 'payment_status' | 'delivery_status'>

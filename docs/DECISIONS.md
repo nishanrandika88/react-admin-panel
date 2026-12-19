@@ -329,3 +329,14 @@ See PLAN.md/SCHEMA.md. Greenfield repo; design proposed, nothing applied.
 - **Supplier items** remember a supplier's own code and last agreed cost per item. They fill in on a new PO line but are copied (snapshot) onto the line, so later changes never rewrite old orders.
 - **Money:** integer minor units; currency is snapshotted on the PO.
 - **Not done yet:** payment to suppliers, supplier invoices, landed cost, returns to supplier.
+
+## Upgrade 4a: payment and delivery tracks, COD reconciliation
+
+- **Tracks are separate from the order status.** The existing status (new → in progress → ready → dispatched → completed/cancelled) is unchanged. Two new tracks sit beside it. Production (operator, QC, rework) is a later increment; returns are 4b.
+- **Payment track.** Bank transfer: *awaiting verification → paid*. COD: *cash expected → courier has the cash → cash received*. Clients cannot write the track columns; only the server functions and triggers do.
+- **A bank transfer must be verified before dispatch.** Verifying needs a bank reference or slip number so it can be traced. Staff and admins can verify; only an admin can undo a mistaken verification (reason required, audited), and not after dispatch. COD orders need no verification.
+- **COD reconciliation.** "Collected" (courier has the cash) is still marked on the order, as before. When the courier actually pays you, an admin records a *remittance*: pick the collected orders, enter the reference, date and the amount that really arrived. If it differs from the order totals (courier fee, short payment) a note is required and the difference is stored. Remittances are immutable and idempotent (a double click records once); a mistake is fixed by a new explained entry.
+- **Delivery track.** Dispatch puts an order in transit. Staff mark it delivered, or failed (reason required, can be retried). Completing an order that is still in transit marks it delivered. A COD order's cash can be marked collected whether or not delivery was recorded (not enforced, to avoid blocking real life).
+- **Finished orders.** A completed order is still read-only, except that payment/delivery bookkeeping (e.g. remitting COD after completion) may change those columns only. Totals and prices are never recomputed by it.
+- **Existing orders** were backfilled: paid → paid, COD collected → collected, dispatched → in transit, completed → delivered.
+- **Not done yet:** refunds, courier fee as its own figure, per-parcel shipments (one tracking number per order), returns.

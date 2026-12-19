@@ -200,6 +200,7 @@ describe('extra packing on the order', () => {
     await db.query('update public.packing_items set archived_at=null where id=$1', [R.obag])
     const id = await save(staff, order({ tracking_number: 'CN1' }), [item()])
     await db.query("update public.order_items set status='done' where order_id=$1", [id])
+    await as(staff, "select public.verify_payment($1, 'SLIP-1')", [id])
     for (const s of ['in_progress', 'ready', 'dispatched']) await as(staff, `update public.orders set status='${s}' where id=$1`, [id])
     await fails(save(staff, order({ tracking_number: 'CN1', extra_packing: [{ packing_item_id: R.obag, quantity: 1 }] }), [], id), /dispatched/)
   })

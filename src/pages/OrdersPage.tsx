@@ -6,7 +6,7 @@ import { formatMinor } from '../lib/money'
 import { useDisplayPrefs } from '../settings/api'
 import { useOrderList } from '../orders/api'
 import { DEFAULT_PARAMS, PAGE_SIZE, parseListParams, rangeError, SORT_COLUMNS, toSearchParams, type ListParams, type SortColumn } from '../orders/search'
-import { ORDER_STATUS_LABEL, ORDER_STATUSES, PAYMENT_LABEL } from '../orders/types'
+import { DELIVERY_STATUS_LABEL, ORDER_STATUS_LABEL, ORDER_STATUSES, PAYMENT_LABEL, PAYMENT_STATUS_LABEL } from '../orders/types'
 import { Plus, Search } from 'lucide-react'
 import { Pager, TableCard } from '../components/TableCard'
 
@@ -114,8 +114,8 @@ export function OrdersPage() {
                       <td data-label="Order"><Link to={`/orders/${o.id}`}>{o.display_id}</Link></td>
                       <td data-label="Ordered">{formatDateOnly(o.ordered_date, prefs.format)}</td>
                       <td data-label="Customer">{o.customer_name}<div className="muted">{o.contact_number}</div></td>
-                      <td data-label="Payment">{PAYMENT_LABEL[o.payment_type]}</td>
-                      <td data-label="Status"><StatusBadge status={o.status} /></td>
+                      <td data-label="Payment">{o.payment_status ? PAYMENT_STATUS_LABEL[o.payment_status] : PAYMENT_LABEL[o.payment_type]}</td>
+                      <td data-label="Status"><StatusBadge status={o.status} />{o.delivery_status && o.delivery_status !== 'not_shipped' && o.status !== 'cancelled' && <div className="muted">{DELIVERY_STATUS_LABEL[o.delivery_status]}</div>}</td>
                       <td data-label="Total" className="num">{formatMinor(Number(o.order_total_minor), o.currency_code, o.currency_minor_digits)}</td>
                     </tr>
                   ))}

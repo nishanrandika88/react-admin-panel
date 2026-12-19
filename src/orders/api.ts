@@ -35,7 +35,7 @@ export function todayIn(timezone: string, now: Date = new Date()): string {
 }
 
 // ---------------------------------------------------------------- list
-const SUMMARY_COLS = 'id,display_id,ordered_date,customer_name,contact_number,payment_type,status,order_total_minor,currency_code,currency_minor_digits,tracking_number,completed_at'
+const SUMMARY_COLS = 'id,display_id,ordered_date,customer_name,contact_number,payment_type,status,order_total_minor,currency_code,currency_minor_digits,tracking_number,completed_at,payment_status,delivery_status'
 
 export interface OrderPage { rows: OrderSummary[]; total: number }
 
@@ -138,6 +138,26 @@ export function useOrderAction(orderId: string) {
           ).eq('id', orderId).select('id')
       if (res.error) fail(res.error)
       if (!res.data?.length) fail({ code: '42501' })
+    },
+    onSuccess: () => qc.invalidateQueries({ queryKey: ORDERS_KEY }),
+  })
+}
+
+// ---------------------------------------------------------------- payment and delivery tracks (server functions)
+export type TrackOp =
+  | { op: 'verify'; reference: string }
+  | { op: 'reopen'; reason: string }
+  | { op: 'delivery'; to: 'delivered' | 'failed' | 'in_transit'; note: string }
+
+export function useTrackAction(orderId: string) {
+  const qc = useQueryClient()
+  return useMutation({
+    mutationFn: async (o: TrackOp) => {
+      const db = getSupabase()
+      const { error } = o.op === 'verify' ? await db.rpc('verify_payment', { p_order: orderId, p_reference: o.reference })
+        : o.op === 'reopen' ? await db.rpc('reopen_payment_verification', { p_order: orderId, p_reason: o.reason })
+        : await db.rpc('set_delivery', { p_order: orderId, p_to: o.to, p_note: o.note.trim() || null })
+      if (error) fail(error)
     },
     onSuccess: () => qc.invalidateQueries({ queryKey: ORDERS_KEY }),
   })

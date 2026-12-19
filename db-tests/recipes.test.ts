@@ -182,6 +182,7 @@ describe('reservations and availability', () => {
     expect(await avail(blankKey(R.white!, R.S!))).toMatchObject({ on_hand: 5, reserved: 2, available: 3 })
     await as(staff, "update public.order_items set status='done' where order_id=$1", [sent])
     for (const s of ['in_progress', 'ready']) await as(staff, `update public.orders set status='${s}' where id=$1`, [sent])
+    await as(staff, "select public.verify_payment($1, 'SLIP-1')", [sent])
     await as(staff, "update public.orders set status='dispatched', tracking_number='CN-1' where id=$1", [sent])
     expect(await avail(blankKey(R.white!, R.S!))).toMatchObject({ on_hand: 3, reserved: 0, available: 3 })
     expect(await avail(k.bag)).toMatchObject({ reserved: 0 })

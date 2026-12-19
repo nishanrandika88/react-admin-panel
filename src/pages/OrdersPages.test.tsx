@@ -43,6 +43,7 @@ const settings = { currency_code: 'LKR', currency_minor_digits: 2, timezone: 'As
 const order = (over = {}) => ({
   id: 'o1', display_id: 'ORD-000001', ordered_date: '2026-12-01', customer_name: 'Customer 1', address: '1 Test Rd', contact_number: '0712345678',
   courier_charge_minor: 35000, payment_type: 'paid', tracking_number: null, note: null, status: 'in_progress', cod_collected_at: null,
+  payment_status: 'paid', payment_reference: 'SLIP-1', payment_verified_at: '2026-12-01T00:00:00Z', delivery_status: 'not_shipped', delivered_at: null, delivery_note: null, cod_remittance_id: null,
   completed_at: null, cancelled_at: null, cancel_reason: null, currency_code: 'LKR', currency_minor_digits: 2, items_total_minor: 250000, order_total_minor: 360000,
   pricing_mode: 'catalog', margin_percent: 30, margin_minor: 75000, courier_partner_id: 'cp1', courier_lane_id: 'cl1', courier_category_id: 'cc1', weight_kg: 1.5,
   extra_packing: [], extra_packing_minor: 0, extra_packing_manual_minor: null, extra_packing_reason: null,
