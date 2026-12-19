@@ -159,18 +159,22 @@ function ItemCard({ index, canRemoveNow, tables, control, register, setValue, er
       <legend>Item {index + 1}</legend>
       <h3 className="item-card__sub">Garment</h3>
       <div className="form-grid form-grid--3">
-        <Select label="Product" error={err('product_id')} {...productReg}
+        <Select label="Category" error={err('product_id')} {...productReg}
           onChange={(ev) => { void productReg.onChange(ev); clear('variant_id', 'size_id') }}>
-          <option value="">Choose a product…</option>
+          <option value="">Choose a category…</option>
           {pick(tables, 'products', v.product_id).map((r) => <option key={r.id} value={r.id}>{name(r)}</option>)}
         </Select>
-        <Select label="Product type" error={err('variant_id')} disabled={!v.product_id} {...variantReg}
+        <Select label="Type" error={err('variant_id')} disabled={!v.product_id} {...variantReg}
           onChange={(ev) => { void variantReg.onChange(ev); clear('size_id') }}>
-          <option value="">{v.product_id ? 'Choose a product type…' : 'Choose a product first'}</option>
+          <option value="">{v.product_id ? 'Choose a type…' : 'Choose a category first'}</option>
           {pick(tables, 'product_variants', v.variant_id, (r) => r.product_id === v.product_id).map((r) => <option key={r.id} value={r.id}>{name(r)}</option>)}
         </Select>
+        <Select label="Audience (optional)" {...reg('category_id')}>
+          <option value="">None</option>
+          {pick(tables, 'categories', v.category_id).map((r) => <option key={r.id} value={r.id}>{name(r)}</option>)}
+        </Select>
         <Select label="Size" error={err('size_id')} disabled={!v.variant_id} {...reg('size_id')}>
-          <option value="">{!v.variant_id ? 'Choose a product type first' : 'Choose a size…'}</option>
+          <option value="">{!v.variant_id ? 'Choose a type first' : 'Choose a size…'}</option>
           {pick(tables, 'sizes', v.size_id, (r) => r.variant_id === v.variant_id).map((r) => <option key={r.id} value={r.id}>{String(r.label)}</option>)}
         </Select>
         <Select label="Colour" error={err('color_id')} {...reg('color_id')}>
@@ -189,13 +193,9 @@ function ItemCard({ index, canRemoveNow, tables, control, register, setValue, er
           <option value="">Not specified</option>
           {pick(tables, 'importers', v.importer_id).map((r) => <option key={r.id} value={r.id}>{name(r)}</option>)}
         </Select>
-        <Select label="Category (optional)" {...reg('category_id')}>
-          <option value="">None</option>
-          {pick(tables, 'categories', v.category_id).map((r) => <option key={r.id} value={r.id}>{name(r)}</option>)}
-        </Select>
       </div>
       {v.variant_id && pick(tables, 'sizes', '', (r) => r.variant_id === v.variant_id).length === 0 &&
-        <p className="muted" role="status">No sizes are set up for this product type yet. An admin can add them under Reference data.</p>}
+        <p className="muted" role="status">No sizes are set up for this type yet. An admin can add them under Reference data.</p>}
 
       <h3 className="item-card__sub">Print</h3>
       <div className="form-grid form-grid--3">

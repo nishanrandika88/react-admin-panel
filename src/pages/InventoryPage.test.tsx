@@ -129,7 +129,7 @@ describe('InventoryPage', () => {
     await userEvent.type(screen.getByLabelText('Quantity received'), '5')
     await userEvent.click(screen.getByRole('button', { name: 'Record receipt' }))
     expect(await screen.findByText('Choose every field for the item.')).toBeInTheDocument()
-    await userEvent.selectOptions(screen.getByLabelText('Product type'), 'v1')
+    await userEvent.selectOptions(screen.getByLabelText('Type'), 'v1')
     await userEvent.selectOptions(screen.getByLabelText('Colour'), 'c1')
     await userEvent.selectOptions(screen.getByLabelText('GSM'), 'g1')
     await userEvent.selectOptions(screen.getByLabelText('Fabric'), 'f1')

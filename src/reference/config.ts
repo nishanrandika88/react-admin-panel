@@ -42,19 +42,19 @@ const simple = (id: string, group: string, title: string, addLabel: string, help
   ({ id, table: id, group, title, addLabel, help, columns: [name, ...extra, order] })
 
 const RAW_TABLES: TableConfig[] = [
-  simple('categories', 'Products', 'Categories', 'category', 'For example unisex, men, women. Not part of the price key.'),
-  simple('products', 'Products', 'Products', 'product', 'For example t-shirt, shorts.'),
-  { id: 'product_variants', table: 'product_variants', group: 'Products', title: 'Product types', addLabel: 'product type', help: 'The type within a product, e.g. oversize, regular, raglan.',
-    columns: [{ key: 'product_id', label: 'Product', kind: 'ref', ref: { table: 'products', label: (r) => nm(r) } }, name, order] },
-  simple('colors', 'Products', 'Colours', 'colour', 'Shared with the older Catalog page.'),
+  simple('products', 'Catalogue', 'Categories', 'category', 'What the garment is, for example t-shirt, polo, shorts. Start here.'),
+  { id: 'product_variants', table: 'product_variants', group: 'Catalogue', title: 'Types', addLabel: 'type', help: 'The type within a category, e.g. oversize, regular, raglan.',
+    columns: [{ key: 'product_id', label: 'Category', kind: 'ref', ref: { table: 'products', label: (r) => nm(r) } }, name, order] },
+  simple('categories', 'Catalogue', 'Audiences', 'audience', 'Who the garment is for, for example unisex, men, women, kids. A label only: it does not change sizes or prices.'),
+  { id: 'sizes', table: 'sizes', group: 'Catalogue', title: 'Sizes', addLabel: 'size', help: 'Sizes belong to one type, e.g. t-shirt › oversize.',
+    columns: [{ key: 'variant_id', label: 'Type', kind: 'ref', createOnly: true, ref: { table: 'product_variants', label: variantLabel } }, { key: 'label', label: 'Size', kind: 'text' }, order],
+    derive: (v, t) => ({ ...v, product_id: by(t, 'product_variants', v.variant_id)?.product_id }) },
+  simple('colors', 'Catalogue', 'Colours', 'colour', 'The colours a garment can come in.'),
+  simple('measurement_types', 'Catalogue', 'Measurement types', 'measurement type', 'For example chest width. Values are entered in inches on the Measurements tab.'),
   { id: 'gsm_options', table: 'gsm_options', group: 'Fabric', title: 'GSM', addLabel: 'GSM option', help: 'Fabric weight, or "mix".', columns: [{ key: 'label', label: 'GSM', kind: 'text' }, order] },
   simple('materials', 'Fabric', 'Materials', 'material', 'The fibres used in compositions, e.g. polyester, cotton.'),
   simple('fabrics', 'Fabric', 'Fabrics', 'fabric', 'Add the fabric here, then set its composition below. Percentages must total 100.'),
   simple('importers', 'Fabric', 'Fabric importers', 'importer'),
-  { id: 'sizes', table: 'sizes', group: 'Sizes', title: 'Sizes', addLabel: 'size', help: 'Sizes belong to one product type, e.g. t-shirt › oversize.',
-    columns: [{ key: 'variant_id', label: 'Product type', kind: 'ref', createOnly: true, ref: { table: 'product_variants', label: variantLabel } }, { key: 'label', label: 'Size', kind: 'text' }, order],
-    derive: (v, t) => ({ ...v, product_id: by(t, 'product_variants', v.variant_id)?.product_id }) },
-  simple('measurement_types', 'Sizes', 'Measurement types', 'measurement type', 'For example chest width. Values are entered in inches on the Measurements tab.'),
   { id: 'print_types', table: 'print_types', group: 'Printing', title: 'Print types', addLabel: 'print type', help: '"No print" is a type with no sizes; it always costs 0.',
     columns: [name, { key: 'is_none', label: 'Means "no print"', kind: 'bool', createOnly: true }, order] },
   { id: 'print_sizes', table: 'print_sizes', group: 'Printing', title: 'Print sizes', addLabel: 'print size', help: 'Each print size belongs to one print type.',
@@ -81,5 +81,5 @@ const RAW_TABLES: TableConfig[] = [
 /** The sort_order column is not an editable field: lists are arranged by dragging rows. */
 export const TABLES: TableConfig[] = RAW_TABLES.map((t) => (t.columns.includes(order) ? { ...t, columns: t.columns.filter((c) => c !== order), sortable: true } : t))
 
-export const GROUPS = ['Products', 'Fabric', 'Sizes', 'Printing', 'Suppliers', 'Packing', 'Courier'] as const
+export const GROUPS = ['Catalogue', 'Fabric', 'Printing', 'Suppliers', 'Packing', 'Courier'] as const
 export { sizeLabel }

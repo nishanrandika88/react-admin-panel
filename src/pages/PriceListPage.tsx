@@ -30,7 +30,7 @@ function TshirtPrices({ data, isAdmin }: { data: RefData; isAdmin: boolean }) {
   const [variant, setVariant] = useState(variants[0]?.id ?? '')
   const [gsm, setGsm] = useState(gsms[0]?.id ?? '')
   const [fabric, setFabric] = useState(fabrics[0]?.id ?? '')
-  if (!variants.length || !gsms.length || !fabrics.length) return <p className="muted">Add at least one product type, GSM and fabric under Reference data first.</p>
+  if (!variants.length || !gsms.length || !fabrics.length) return <p className="muted">Add at least one type, GSM and fabric under Reference data first.</p>
 
   const sizes = bySort(active(t.sizes).filter((s) => s.variant_id === variant))
   const colors = bySort(active(t.colors))
@@ -49,9 +49,9 @@ function TshirtPrices({ data, isAdmin }: { data: RefData; isAdmin: boolean }) {
   }
   return (
     <section className="stack" aria-labelledby="ts-title">
-      <h2 id="ts-title">T-shirt prices <InfoTip label="About t-shirt prices">Pick a product type, GSM and fabric, then type the price for each colour and size. Leave a cell blank if there is no price. Use "Fill" to copy a column's first price into its empty cells.</InfoTip></h2>
+      <h2 id="ts-title">T-shirt prices <InfoTip label="About t-shirt prices">Pick a type, GSM and fabric, then type the price for each colour and size. Leave a cell blank if there is no price. Use "Fill" to copy a column's first price into its empty cells.</InfoTip></h2>
       <div className="form-grid form-grid--3">
-        <Pick label="Product type" value={variant} onChange={setVariant} options={variants} />
+        <Pick label="Type" value={variant} onChange={setVariant} options={variants} />
         <Pick label="GSM" value={gsm} onChange={setGsm} options={gsms} />
         <Pick label="Fabric" value={fabric} onChange={setFabric} options={fabrics} />
       </div>

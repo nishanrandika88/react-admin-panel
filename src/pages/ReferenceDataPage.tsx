@@ -13,14 +13,14 @@ const EXTRA: Record<string, string> = { measurements: 'Measurements', compositio
 export function ReferenceDataPage() {
   const q = useReference()
   const isAdmin = useIsAdmin()
-  const [group, setGroup] = useState<(typeof GROUPS)[number]>('Products')
-  const [tableId, setTableId] = useState<string>('categories')
+  const [group, setGroup] = useState<(typeof GROUPS)[number]>('Catalogue')
+  const [tableId, setTableId] = useState<string>('products')
   const tabs = [...GROUPS]
   const inGroup = TABLES.filter((t) => t.group === group)
   const activeId = inGroup.some((t) => t.id === tableId) || tableId in EXTRA ? tableId : inGroup[0]?.id ?? ''
   const subtabs = [...inGroup.map((t) => ({ id: t.id, label: t.title })),
     ...(group === 'Fabric' ? [{ id: 'composition', label: EXTRA.composition! }] : []),
-    ...(group === 'Sizes' ? [{ id: 'measurements', label: EXTRA.measurements! }] : [])]
+    ...(group === 'Catalogue' ? [{ id: 'measurements', label: EXTRA.measurements! }] : [])]
 
   return (
     <>

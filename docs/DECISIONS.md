@@ -400,3 +400,11 @@ See PLAN.md/SCHEMA.md. Greenfield repo; design proposed, nothing applied.
 - **Cancelling.** An order with money paid cannot be cancelled until the payment is reversed (`cancel_purchase_order` was replaced to check this). Closing short is unaffected.
 - **Admin only.** Staff cannot see payments or balances (RLS on the table; the balance view returns nothing to non-admins).
 - **Not done yet:** supplier invoices (matching an invoice number and amount to receipts), a per-supplier total across orders, paying several orders in one go, and refunds from a supplier.
+
+## Reference data: Category → Type → Audience → Size → Colour
+
+- **Why.** The screen followed the original brief's words, where "product" meant t-shirt and "categories" meant unisex/men/women. That clashed with how the owner thinks (Category = T-shirt, Type = Oversize, Audience = Unisex) and the Categories tab came first although it matters least.
+- **Renamed (labels only, no database change).** Product → **Category**, Product type → **Type**, Categories → **Audiences**. The order form, price list, inventory pickers, measurements grid and messages use the same words.
+- **Reordered.** Reference data now opens on one **Catalogue** tab: Categories, Types, Audiences, Sizes, Colours, Measurement types and Measurements. Fabric, Printing, Suppliers, Packing and Courier follow. The older order line asks Category, Type, Audience (optional), Size, Colour.
+- **Audience stays a label.** Prices and sizes are the same for every audience. General apparel practice: unisex is cut from men's measurements, women's cuts run narrower, so only the *measurements* (not the size names or prices) might later differ per audience. If that is needed, measurements should be keyed by type + audience; not done because it changes the data model and no such data exists.
+- **Not changed:** table and column names (a UI rename only), and the designed products' fixed audience list (kids/women/men/unisex), which is still separate from the Audiences list. Merging the two needs a migration.

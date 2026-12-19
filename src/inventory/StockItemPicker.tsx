@@ -43,14 +43,14 @@ export function StockItemPicker({ value, onChange, tables, hideKind }: { value: 
         </Sel>
       </>}
       {value.kind === 'blank' && <>
-        <Sel label="Product type" value={value.variant_id} onChange={(v) => set({ variant_id: v, size_id: '' })}>
+        <Sel label="Type" value={value.variant_id} onChange={(v) => set({ variant_id: v, size_id: '' })}>
           <option value="">Choose…</option>{sorted(tables.product_variants, value.variant_id).map((r) => <option key={r.id} value={r.id}>{variantLabel(r, tables)}</option>)}
         </Sel>
         <Sel label="Colour" value={value.color_id} onChange={(v) => set({ color_id: v })}><option value="">Choose…</option>{sorted(tables.colors, value.color_id).map((r) => opt(r))}</Sel>
         <Sel label="GSM" value={value.gsm_id} onChange={(v) => set({ gsm_id: v })}><option value="">Choose…</option>{sorted(tables.gsm_options, value.gsm_id).map((r) => opt(r, 'label'))}</Sel>
         <Sel label="Fabric" value={value.fabric_id} onChange={(v) => set({ fabric_id: v })}><option value="">Choose…</option>{sorted(tables.fabrics, value.fabric_id).map((r) => opt(r))}</Sel>
         <Sel label="Size" value={value.size_id} disabled={!value.variant_id} onChange={(v) => set({ size_id: v })}>
-          <option value="">{value.variant_id ? 'Choose…' : 'Choose a product type first'}</option>
+          <option value="">{value.variant_id ? 'Choose…' : 'Choose a type first'}</option>
           {sorted(tables.sizes, value.size_id).filter((r) => r.variant_id === value.variant_id).map((r) => opt(r, 'label'))}
         </Sel>
       </>}

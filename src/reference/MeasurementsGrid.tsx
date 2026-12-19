@@ -48,11 +48,11 @@ export function MeasurementsGrid({ data, isAdmin }: { data: RefData; isAdmin: bo
 
   return (
     <section aria-labelledby="meas-title" className="stack">
-      <h2 id="meas-title">Measurements (inches) <InfoTip label="About measurements">Per product type and size. Type fractions as 19 3/4 or decimals as 19.75. Blank means not measured.</InfoTip></h2>
+      <h2 id="meas-title">Measurements (inches) <InfoTip label="About measurements">Per type and size. Type fractions as 19 3/4 or decimals as 19.75. Blank means not measured.</InfoTip></h2>
       <div className="field">
-        <label htmlFor="meas-variant">Product type</label>
+        <label htmlFor="meas-variant">Type</label>
         <select id="meas-variant" value={variantId} onChange={(e) => choose(e.target.value)}>
-          <option value="">Choose a product type…</option>
+          <option value="">Choose a type…</option>
           {variants.map((v) => <option key={v.id} value={v.id}>{variantLabel(v, t)}</option>)}
         </select>
       </div>

@@ -53,18 +53,20 @@ beforeEach(() => {
 const admin = () => fakeAuth({ status: 'signedIn', profile: adminProfile })
 const staff = () => fakeAuth({ status: 'signedIn', profile: staffProfile })
 const tab = (n: string) => userEvent.click(screen.getByRole('button', { name: n }))
+/** the page opens on Categories; the tests that use the plain list of names switch to Audiences */
+const openAudiences = async () => { await screen.findByRole('cell', { name: 'Prod A' }); await tab('Audiences'); await screen.findByRole('cell', { name: 'cat one' }) }
 
 describe('ReferenceDataPage', () => {
   it('staff can read but see no edit controls', async () => {
     renderWithAuth(<ReferenceDataPage />, staff())
-    expect(await screen.findByRole('cell', { name: 'cat one' })).toBeInTheDocument()
-    expect(screen.queryByRole('button', { name: /Add category|Deactivate|Edit/ })).not.toBeInTheDocument()
+    await openAudiences()
+    expect(screen.queryByRole('button', { name: /Add audience|Deactivate|Edit/ })).not.toBeInTheDocument()
     expect(screen.queryByRole('button', { name: 'Margin' })).not.toBeInTheDocument()   // the margin lives in Settings now
   })
 
   it('hides deactivated entries until asked, and labels them', async () => {
     renderWithAuth(<ReferenceDataPage />, admin())
-    await screen.findByRole('cell', { name: 'cat one' })
+    await openAudiences()
     expect(screen.queryByRole('cell', { name: 'cat old' })).not.toBeInTheDocument()
     await userEvent.click(screen.getByRole('checkbox', { name: /Show 1 deactivated/ }))
     expect(screen.getByRole('cell', { name: 'cat old' }).closest('tr')).toHaveTextContent('Deactivated')
@@ -73,33 +75,33 @@ describe('ReferenceDataPage', () => {
 
   it('admin adds an entry; blank name is blocked inline; a server rejection keeps what was typed', async () => {
     renderWithAuth(<ReferenceDataPage />, admin())
-    await screen.findByRole('cell', { name: 'cat one' })
-    await userEvent.click(screen.getByRole('button', { name: 'Add category' }))
+    await openAudiences()
+    await userEvent.click(screen.getByRole('button', { name: 'Add audience' }))
     expect(await screen.findByText('Enter name.')).toBeInTheDocument()
     expect(db.writes).toHaveLength(0)
     db.writeError = { code: '23505' }
     await userEvent.type(screen.getByLabelText('Name'), 'cat one')
-    await userEvent.click(screen.getByRole('button', { name: 'Add category' }))
+    await userEvent.click(screen.getByRole('button', { name: 'Add audience' }))
     expect(await screen.findByRole('alert')).toHaveTextContent('already exists')
     expect(screen.getByLabelText('Name')).toHaveValue('cat one')
     db.writeError = null
     await userEvent.clear(screen.getByLabelText('Name'))
     await userEvent.type(screen.getByLabelText('Name'), '  kids  ')
-    await userEvent.click(screen.getByRole('button', { name: 'Add category' }))
+    await userEvent.click(screen.getByRole('button', { name: 'Add audience' }))
     await waitFor(() => expect(db.writes.at(-1)).toMatchObject({ kind: 'insert', table: 'categories', values: { name: 'kids', sort_order: 3 } }))
     await waitFor(() => expect(screen.getByLabelText('Name')).toHaveValue(''))
   })
 
   it('deactivating sets archived_at instead of deleting', async () => {
     renderWithAuth(<ReferenceDataPage />, admin())
-    await screen.findByRole('cell', { name: 'cat one' })
+    await openAudiences()
     await userEvent.click(screen.getByRole('button', { name: 'Deactivate cat one' }))
     await waitFor(() => expect(db.writes.at(-1)).toMatchObject({ kind: 'update', table: 'categories', values: { archived_at: expect.any(String) } }))
   })
 
   it('dependent choices: a size belongs to a product type; money is parsed to minor units', async () => {
     renderWithAuth(<ReferenceDataPage />, admin())
-    await screen.findByRole('cell', { name: 'cat one' })
+    await openAudiences()
     await tab('Courier')
     await userEvent.click(screen.getByRole('button', { name: 'Courier rates' }))
     await userEvent.click(await screen.findByRole('button', { name: /^Edit / }))
@@ -114,7 +116,7 @@ describe('ReferenceDataPage', () => {
 
   it('packing items are definitions only: no price or stock fields', async () => {
     renderWithAuth(<ReferenceDataPage />, admin())
-    await screen.findByRole('cell', { name: 'cat one' })
+    await openAudiences()
     await tab('Packing')
     await userEvent.click(await screen.findByRole('button', { name: 'Edit Bag' }))
     expect(screen.getByLabelText('Name')).toBeInTheDocument()
@@ -125,9 +127,9 @@ describe('ReferenceDataPage', () => {
 
   it('adding a size derives the product from the chosen product type', async () => {
     renderWithAuth(<ReferenceDataPage />, admin())
-    await screen.findByRole('cell', { name: 'cat one' })
+    await openAudiences()
     await tab('Sizes')
-    await userEvent.selectOptions(await screen.findByLabelText('Product type'), 'v1')
+    await userEvent.selectOptions(await screen.findByLabelText('Type'), 'v1')
     await userEvent.type(screen.getByLabelText('Size'), 'XL')
     await userEvent.click(screen.getByRole('button', { name: 'Add size' }))
     await waitFor(() => expect(db.writes.at(-1)).toMatchObject({ table: 'sizes', values: { variant_id: 'v1', product_id: 'p1', label: 'XL' } }))
@@ -135,7 +137,7 @@ describe('ReferenceDataPage', () => {
 
   it('fabric composition: shows the total, blocks a bad sum, saves a valid one through the RPC', async () => {
     renderWithAuth(<ReferenceDataPage />, admin())
-    await screen.findByRole('cell', { name: 'cat one' })
+    await openAudiences()
     await tab('Fabric')
     await userEvent.click(await screen.findByRole('button', { name: 'Fabric composition' }))
     expect(screen.getByText('fibre one 65% · fibre two 35%')).toBeInTheDocument()
@@ -156,10 +158,10 @@ describe('ReferenceDataPage', () => {
 
   it('measurements show mixed fractions, accept fractions, and reject junk without losing input', async () => {
     renderWithAuth(<ReferenceDataPage />, admin())
-    await screen.findByRole('cell', { name: 'cat one' })
+    await openAudiences()
     await tab('Sizes')
     await userEvent.click(await screen.findByRole('button', { name: 'Measurements' }))
-    await userEvent.selectOptions(screen.getByLabelText('Product type'), 'v1')
+    await userEvent.selectOptions(screen.getByLabelText('Type'), 'v1')
     expect(screen.getByLabelText('S chest (inches)')).toHaveValue('19 3/4')
     const m = screen.getByLabelText('M chest (inches)')
     await userEvent.type(m, '9 3/7')
@@ -183,6 +185,7 @@ describe('ReferenceDataPage', () => {
   it('has an empty state', async () => {
     db.data.categories = []
     renderWithAuth(<ReferenceDataPage />, staff())
-    expect(await screen.findByText(/No categories yet/)).toBeInTheDocument()
+    await screen.findByRole('cell', { name: 'Prod A' }); await tab('Audiences')
+    expect(await screen.findByText(/No audiences yet/)).toBeInTheDocument()
   })
 })

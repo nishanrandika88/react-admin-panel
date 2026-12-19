@@ -79,6 +79,6 @@ describe('product-based order line', () => {
     setup(catalog())
     await userEvent.click(screen.getByRole('button', { name: /Add a custom garment/ }))
     expect(screen.getByRole('group', { name: 'Item 2' })).toHaveTextContent('Garment')
-    expect(within(screen.getByRole('group', { name: 'Item 2' })).getByLabelText('Product type')).toBeInTheDocument()
+    expect(within(screen.getByRole('group', { name: 'Item 2' })).getByLabelText('Type')).toBeInTheDocument()
   })
 })

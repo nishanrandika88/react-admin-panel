@@ -101,8 +101,8 @@ export function makeOrderSchema(ctx: SchemaContext) {
     if (v.cancel) return
     const bad = (path: string, message: string) => c.addIssue({ code: 'custom', path: [path], message })
     if (v.sellable_variant_id === '') { bad('sellable_variant_id', 'Choose a product, colour and size.'); return }
-    if (!v.product_id) bad('product_id', 'Choose a product.')
-    if (!v.variant_id) bad('variant_id', 'Choose a product type.')
+    if (!v.product_id) bad('product_id', 'Choose a category.')
+    if (!v.variant_id) bad('variant_id', 'Choose a type.')
     if (!v.color_id) bad('color_id', 'Choose a colour.')
     if (!v.gsm_id) bad('gsm_id', 'Choose a GSM.')
     if (!v.fabric_id) bad('fabric_id', 'Choose a fabric.')
