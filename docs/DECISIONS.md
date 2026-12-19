@@ -340,3 +340,13 @@ See PLAN.md/SCHEMA.md. Greenfield repo; design proposed, nothing applied.
 - **Finished orders.** A completed order is still read-only, except that payment/delivery bookkeeping (e.g. remitting COD after completion) may change those columns only. Totals and prices are never recomputed by it.
 - **Existing orders** were backfilled: paid → paid, COD collected → collected, dispatched → in transit, completed → delivered.
 - **Not done yet:** refunds, courier fee as its own figure, per-parcel shipments (one tracking number per order), returns.
+
+## Upgrade 4b: returns, inspection and refunds
+
+- **A return is opened from a sent order** (dispatched or completed), for chosen items. Two kinds: a customer sending something back, and a failed delivery coming back (the delivery must be marked failed first). A piece can be in only one live return; cancelling a return that has not arrived frees its items.
+- **Every piece is inspected when the parcel arrives**, in one step, and gets a disposition: *back on the shelf*, *scrap* or *hold*. Scrap and hold need a note. The whole inspection succeeds or nothing changes.
+- **Only unprinted pieces go back on the shelf.** A printed piece is no longer a blank garment, so it can only be held or scrapped. Restock writes a +1 adjustment in the append-only stock ledger, linked to the return line, so it happens exactly once and shows in history.
+- **Hold.** Held pieces show as *on hold* in Inventory → Availability and are never counted as available. Someone decides later: restock (if unprinted) or scrap, with a note.
+- **Scrap** records the decision only. The garment was already counted as used when the order was placed, so stock does not change.
+- **Refunds** are admin-only, immutable and idempotent. They need a bank reference, cannot exceed the order total across all refunds, and are refused when no money has been received yet. A refund does not change the order's payment status; it is a separate record.
+- **Not done yet:** automatic refund suggestions, partial-quantity lines (each item is one piece), return shipping costs, restocking printed pieces as finished goods, COD remittance adjustments for returned orders.

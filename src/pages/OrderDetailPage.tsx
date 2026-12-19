@@ -9,6 +9,9 @@ import { formatMinor } from '../lib/money'
 import { useDisplayPrefs } from '../settings/api'
 import { todayIn, useOrder, useOrderAction, useOrderHistory, useShopSettings, type OrderPatch } from '../orders/api'
 import { TracksPanel } from '../orders/TracksPanel'
+import { useReturns } from '../returns/api'
+import { ReturnCard } from '../returns/ReturnCard'
+import { StartReturn, takenItems } from '../returns/StartReturn'
 import { itemChangeBlocker, itemsEditable, ORDER_TRANSITIONS, isFinished, transitionBlockers } from '../orders/transitions'
 import { DESIGN_SOURCE_LABEL, ITEM_STATUS_LABEL, ORDER_STATUS_LABEL, PAYMENT_LABEL, TRACKING_LABEL, type OrderStatus } from '../orders/types'
 import { StatusBadge } from './OrdersPage'
@@ -25,6 +28,7 @@ export function OrderDetailPage() {
   const isAdmin = useIsAdmin()
   const history = useOrderHistory(id, isAdmin)
   const action = useOrderAction(id ?? '')
+  const returns = useReturns()
   const [error, setError] = useState<string | null>(null)
   const [cancelling, setCancelling] = useState(false)
   const [reason, setReason] = useState('')
@@ -52,6 +56,7 @@ export function OrderDetailPage() {
     : <>{colorName(it.color_id)} · {nameOf('sizes', it.size_id, 'label')} · {nameOf('gsm_options', it.gsm_id, 'label')} GSM · {nameOf('fabrics', it.fabric_id)}</>
   const printLine = (it: (typeof items)[number]) => it.style_id ? null
     : <div className="muted">Print: {nameOf('print_types', it.print_type_id)}{it.print_size_id ? ` · ${nameOf('print_sizes', it.print_size_id)}` : ''}{it.print_location_id ? ` · ${nameOf('print_locations', it.print_location_id)}` : ''}</div>
+  const returnsOf = (returns.data?.returns ?? []).filter((r) => r.order_id === o.id)
   const activeCount = items.filter((i) => i.status !== 'cancelled').length
   const finished = isFinished(o.status)
 
@@ -91,6 +96,18 @@ export function OrderDetailPage() {
       </Panel>
 
       <TracksPanel o={o} isAdmin={isAdmin} day={day} setError={setError} />
+
+      {(o.status === 'dispatched' || o.status === 'completed' || returnsOf.length > 0) && (
+        <Panel id="returns" title="Returns and refunds" summary={returnsOf.length ? `${returnsOf.length} return${returnsOf.length === 1 ? '' : 's'}` : 'None'}>
+          <div className="stack">
+            {returnsOf.map((r) => (
+              <ReturnCard key={r.id} ret={r} lines={returns.data!.lines.filter((l) => l.return_id === r.id)} refunds={returns.data!.refunds.filter((f) => f.return_id === r.id)}
+                tables={tb} isAdmin={isAdmin} today={todayIn(tz)} digits={o.currency_minor_digits} showOrder={false} />
+            ))}
+            {(o.status === 'dispatched' || o.status === 'completed') && <StartReturn orderId={o.id} items={items} taken={takenItems(returns.data?.lines.filter((l) => returnsOf.some((r) => r.id === l.return_id)) ?? [])} deliveryFailed={o.delivery_status === 'failed'} tables={tb} />}
+          </div>
+        </Panel>
+      )}
 
       <Panel id="items-h" title="Items" summary={`${activeCount} of ${items.length} item${items.length === 1 ? '' : 's'} active`}>
         <div className="stack">

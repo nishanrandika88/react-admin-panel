@@ -4,6 +4,7 @@ import { AppShell } from './components/AppShell'
 import { NAV_ITEMS } from './nav'
 import { ComingSoon } from './pages/ComingSoon'
 import { CustomersPage } from './pages/CustomersPage'
+import { ReturnsPage } from './pages/ReturnsPage'
 import { CodPage } from './pages/CodPage'
 import { PurchasingPage } from './pages/PurchasingPage'
 import { ProductsPage } from './pages/ProductsPage'
@@ -21,7 +22,7 @@ import { ReferenceDataPage } from './pages/ReferenceDataPage'
 import { ResetPasswordPage } from './pages/ResetPasswordPage'
 import { UsersPage } from './pages/UsersPage'
 
-const REAL_PAGES = new Set(['/', '/settings', '/users', '/orders', '/reference', '/prices', '/inventory', '/products', '/customers', '/purchasing', '/cod'])
+const REAL_PAGES = new Set(['/', '/settings', '/users', '/orders', '/reference', '/prices', '/inventory', '/products', '/customers', '/purchasing', '/cod', '/returns'])
 
 export function App() {
   return (
@@ -41,6 +42,7 @@ export function App() {
           <Route path="/orders/:id/edit" element={<OrderFormPage mode="edit" />} />
           <Route path="/products" element={<ProductsPage />} />
           <Route path="/customers" element={<CustomersPage />} />
+          <Route path="/returns" element={<ReturnsPage />} />
           <Route path="/cod" element={<CodPage />} />
           <Route path="/purchasing" element={<PurchasingPage />} />
           <Route path="/inventory" element={<InventoryPage />} />
