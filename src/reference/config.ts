@@ -49,7 +49,8 @@ const RAW_TABLES: TableConfig[] = [
   { id: 'sizes', table: 'sizes', group: 'Catalogue', title: 'Sizes', addLabel: 'size', help: 'Sizes belong to one type, e.g. t-shirt › oversize.',
     columns: [{ key: 'variant_id', label: 'Type', kind: 'ref', createOnly: true, ref: { table: 'product_variants', label: variantLabel } }, { key: 'label', label: 'Size', kind: 'text' }, order],
     derive: (v, t) => ({ ...v, product_id: by(t, 'product_variants', v.variant_id)?.product_id }) },
-  simple('colors', 'Catalogue', 'Colours', 'colour', 'The colours a garment can come in.'),
+  // the colours table has no sort_order column, so this list is not draggable: it is shown A to Z
+  { id: 'colors', table: 'colors', group: 'Catalogue', title: 'Colours', addLabel: 'colour', help: 'The colours a garment can come in. Listed A to Z.', columns: [name] },
   simple('measurement_types', 'Catalogue', 'Measurement types', 'measurement type', 'For example chest width. Values are entered in inches on the Measurements tab.'),
   simple('materials', 'Fabric', 'Fibres', 'fibre', 'The raw fibres fabrics are made from, e.g. cotton, polyester. Add these first.'),
   simple('fabrics', 'Fabric', 'Fabrics', 'fabric', 'The fabrics you buy, e.g. cotton, poly cotton, single jersey. Set what each is made of on the Composition tab.'),

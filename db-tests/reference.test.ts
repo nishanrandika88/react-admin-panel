@@ -207,3 +207,15 @@ describe('existing modules are untouched', () => {
     expect((await rows("select 1 from information_schema.columns where table_name='order_items' and column_name='style_id'")).length).toBe(1)
   })
 })
+
+describe('the reference data editor matches the database', () => {
+  it('every list the editor writes to has the columns it sends, including sort_order for draggable lists', async () => {
+    const { TABLES } = await import('../src/reference/config')
+    for (const t of TABLES) {
+      const have = new Set((await rows<{ column_name: string }>(`select column_name from information_schema.columns where table_schema='public' and table_name=$1`, [t.table])).map((r) => r.column_name))
+      const sent = [...t.columns.map((c) => c.key), ...(t.sortable ? ['sort_order'] : [])]
+      const missing = sent.filter((k) => !have.has(k))
+      expect(missing, `${t.table} is missing ${missing.join(', ')}`).toEqual([])
+    }
+  })
+})
