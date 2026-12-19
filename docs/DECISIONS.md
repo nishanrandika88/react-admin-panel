@@ -408,3 +408,10 @@ See PLAN.md/SCHEMA.md. Greenfield repo; design proposed, nothing applied.
 - **Reordered.** Reference data now opens on one **Catalogue** tab: Categories, Types, Audiences, Sizes, Colours, Measurement types and Measurements. Fabric, Printing, Suppliers, Packing and Courier follow. The older order line asks Category, Type, Audience (optional), Size, Colour.
 - **Audience stays a label.** Prices and sizes are the same for every audience. General apparel practice: unisex is cut from men's measurements, women's cuts run narrower, so only the *measurements* (not the size names or prices) might later differ per audience. If that is needed, measurements should be keyed by type + audience; not done because it changes the data model and no such data exists.
 - **Not changed:** table and column names (a UI rename only), and the designed products' fixed audience list (kids/women/men/unisex), which is still separate from the Audiences list. Merging the two needs a migration.
+
+## Order form offers only what the price list has
+
+- **What.** On the older garment line, once a Type is chosen, Size, Colour, GSM and Fabric list only values that have a live t-shirt price for that type. Each list is narrowed by the other choices already made, never by its own, so a choice can always be changed.
+- **Escape hatch.** "Show all options" lists everything again; an unpriced combination still works with a manual price and a reason, as before. A type with no prices at all offers everything and shows no note.
+- **Why.** The price list is already where a combination is declared as sold, so no separate "colours per type" list is needed (it would duplicate the price list and drift). Nothing in the database or the pricing rules changed; the server still prices and validates every order.
+- **Not covered:** the Inventory receipt picker and product-based (designed) order lines, which choose colour and size from their own lists.

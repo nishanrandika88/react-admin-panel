@@ -32,6 +32,7 @@ async function fillItem(n: number, size = 'z1') {
   const c = within(card(n))
   await userEvent.selectOptions(c.getByLabelText('Category'), 'p1')
   await userEvent.selectOptions(c.getByLabelText('Type'), 'v1')
+  if (size !== 'z1') await userEvent.click(c.getByRole('button', { name: 'Show all options' }))   // an unpriced size is hidden until asked for
   await userEvent.selectOptions(c.getByLabelText('Colour'), 'c1')
   await userEvent.selectOptions(c.getByLabelText('GSM'), 'g1')
   await userEvent.selectOptions(c.getByLabelText('Fabric'), 'f1')
@@ -68,6 +69,8 @@ describe('OrderForm', () => {
     expect(c.getByLabelText('Size')).toBeDisabled()
     await userEvent.selectOptions(c.getByLabelText('Category'), 'p1')
     await userEvent.selectOptions(c.getByLabelText('Type'), 'v1')
+    expect(within(c.getByLabelText('Size')).getAllByRole('option').map((o) => o.textContent)).toEqual(['Choose a size…', 'M'])   // only M has a price
+    await userEvent.click(c.getByRole('button', { name: 'Show all options' }))
     expect(within(c.getByLabelText('Size')).getAllByRole('option').map((o) => o.textContent)).toEqual(['Choose a size…', 'L', 'M'])
     await userEvent.selectOptions(c.getByLabelText('Size'), 'z1')
     await userEvent.selectOptions(c.getByLabelText('Category'), 'p2')
@@ -96,6 +99,29 @@ describe('OrderForm', () => {
     expect(totals()).toHaveTextContent('Margin (30%)LKR 756.00')
     expect(totals()).toHaveTextContent('Courier chargeLKR 500.00')
     expect(totals()).toHaveTextContent('Order totalLKR 3,776.00')
+  })
+
+  it('colours, GSMs, fabrics and sizes are limited to what has a price for the type, with a way to see all', async () => {
+    setup()
+    const c = within(card(1))
+    await userEvent.selectOptions(c.getByLabelText('Category'), 'p1')
+    await userEvent.selectOptions(c.getByLabelText('Type'), 'v1')
+    const colours = () => within(c.getByLabelText('Colour')).getAllByRole('option').map((o) => o.textContent)
+    expect(colours()).toEqual(['Choose a colour…', 'Sand'])            // Ink has no price for this type
+    expect(c.getByText(/Showing only the sizes, colours, GSMs and fabrics that have a price/)).toBeInTheDocument()
+    await userEvent.click(c.getByRole('button', { name: 'Show all options' }))
+    expect(colours()).toEqual(['Choose a colour…', 'Ink', 'Sand'])
+    await userEvent.click(c.getByRole('button', { name: 'Show priced options only' }))
+    expect(colours()).toEqual(['Choose a colour…', 'Sand'])
+  })
+
+  it('a type with no prices at all offers everything and shows no filter note', async () => {
+    setup()
+    const c = within(card(1))
+    await userEvent.selectOptions(c.getByLabelText('Category'), 'p2')
+    await userEvent.selectOptions(c.getByLabelText('Type'), 'v2')
+    expect(within(c.getByLabelText('Colour')).getAllByRole('option').map((o) => o.textContent)).toEqual(['Choose a colour…', 'Ink', 'Sand'])
+    expect(c.queryByRole('button', { name: 'Show all options' })).not.toBeInTheDocument()
   })
 
   it('a missing price shows a clear message and asks for a manual price and reason instead of guessing', async () => {

@@ -11,6 +11,8 @@ import { Field } from '../components/Field'
 import { formatMinor } from '../lib/money'
 import type { Row } from '../reference/api'
 import { blankKey, keyComplete, stockKey } from '../inventory/stock'
+import { offeredFromPrices } from './offered'
+import type { TshirtPriceRow } from '../reference/pricing'
 import { courierKey, quoteCourier, quoteExtras, quoteItem, quoteOrder, type Part, type Tables } from './quote'
 import { DESIGN_SOURCE_LABEL, PAYMENT_LABEL, TRACKING_LABEL } from './types'
 import { makeOrderSchema, type ItemFormValues, type OrderFormValues } from './validation'
@@ -129,6 +131,11 @@ function ItemCard({ index, canRemoveNow, tables, control, register, setValue, er
   const money = (n: number) => formatMinor(n, currency.code, currency.digits)
   const v = item ?? blankItem()
   const q = useMemo(() => quoteItem(v, tables, currency.digits), [v, tables, currency.digits])  
+  const [showAll, setShowAll] = useState(false)
+  const offered = useMemo(() => offeredFromPrices((tables.tshirt_prices ?? []) as unknown as TshirtPriceRow[], v.variant_id,
+    { colorId: v.color_id, gsmId: v.gsm_id, fabricId: v.fabric_id, sizeId: v.size_id }), [tables.tshirt_prices, v.variant_id, v.color_id, v.gsm_id, v.fabric_id, v.size_id])
+  const narrowed = offered !== null && !showAll
+  const only = (set: 'color' | 'gsm' | 'fabric' | 'size') => (r: Row) => !narrowed || offered![set].has(r.id)
   const isNone = (tables.print_types ?? []).find((t) => t.id === v.print_type_id)?.is_none === true
   const clear = (...keys: (keyof ItemFormValues)[]) => keys.forEach((k) => setValue(`items.${index}.${k}` as `items.${number}.size_id`, ''))
   const reg = <K extends keyof ItemFormValues>(k: K) => register(`items.${index}.${k}` as `items.${number}.size_id`)
@@ -175,25 +182,31 @@ function ItemCard({ index, canRemoveNow, tables, control, register, setValue, er
         </Select>
         <Select label="Size" error={err('size_id')} disabled={!v.variant_id} {...reg('size_id')}>
           <option value="">{!v.variant_id ? 'Choose a type first' : 'Choose a size…'}</option>
-          {pick(tables, 'sizes', v.size_id, (r) => r.variant_id === v.variant_id).map((r) => <option key={r.id} value={r.id}>{String(r.label)}</option>)}
+          {pick(tables, 'sizes', v.size_id, (r) => r.variant_id === v.variant_id && only('size')(r)).map((r) => <option key={r.id} value={r.id}>{String(r.label)}</option>)}
         </Select>
         <Select label="Colour" error={err('color_id')} {...reg('color_id')}>
           <option value="">Choose a colour…</option>
-          {pick(tables, 'colors', v.color_id).map((r) => <option key={r.id} value={r.id}>{name(r)}</option>)}
+          {pick(tables, 'colors', v.color_id, only('color')).map((r) => <option key={r.id} value={r.id}>{name(r)}</option>)}
         </Select>
         <Select label="GSM" error={err('gsm_id')} {...reg('gsm_id')}>
           <option value="">Choose a GSM…</option>
-          {pick(tables, 'gsm_options', v.gsm_id).map((r) => <option key={r.id} value={r.id}>{String(r.label)}</option>)}
+          {pick(tables, 'gsm_options', v.gsm_id, only('gsm')).map((r) => <option key={r.id} value={r.id}>{String(r.label)}</option>)}
         </Select>
         <Select label="Fabric" error={err('fabric_id')} {...reg('fabric_id')}>
           <option value="">Choose a fabric…</option>
-          {pick(tables, 'fabrics', v.fabric_id).map((r) => <option key={r.id} value={r.id}>{name(r)}</option>)}
+          {pick(tables, 'fabrics', v.fabric_id, only('fabric')).map((r) => <option key={r.id} value={r.id}>{name(r)}</option>)}
         </Select>
         <Select label="Fabric importer (optional)" {...reg('importer_id')}>
           <option value="">Not specified</option>
           {pick(tables, 'importers', v.importer_id).map((r) => <option key={r.id} value={r.id}>{name(r)}</option>)}
         </Select>
       </div>
+      {offered !== null && (
+        <p className="muted" role="status">
+          {narrowed ? 'Showing only the sizes, colours, GSMs and fabrics that have a price for this type.' : 'Showing every option, including ones with no price (they need a manual price).'}{' '}
+          <button type="button" className="btn btn--small" onClick={() => setShowAll(!showAll)}>{narrowed ? 'Show all options' : 'Show priced options only'}</button>
+        </p>
+      )}
       {v.variant_id && pick(tables, 'sizes', '', (r) => r.variant_id === v.variant_id).length === 0 &&
         <p className="muted" role="status">No sizes are set up for this type yet. An admin can add them under Reference data.</p>}
 
