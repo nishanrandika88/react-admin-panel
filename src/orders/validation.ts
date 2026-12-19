@@ -37,6 +37,8 @@ export interface ItemFormValues {
   design_source: 'custom' | 'in_store'
   design_option: string
   design_id: string
+  /** product-based line: the chosen sellable variant ('' while still choosing); undefined = an older, attribute-based line */
+  sellable_variant_id?: string
 }
 export interface OrderFormValues {
   ordered_date: string
@@ -87,7 +89,7 @@ export function makeOrderSchema(ctx: SchemaContext) {
   const text = (msg: string, max: number) => z.string().trim().min(1, msg).max(max, `Use ${max} characters or fewer.`)
   const s = z.string()
   const item = z.object({
-    id: s.optional(), cancel: z.boolean().optional(), snapshot: z.any().optional(),
+    id: s.optional(), cancel: z.boolean().optional(), snapshot: z.any().optional(), sellable_variant_id: s.optional(),
     category_id: s, product_id: s, variant_id: s, color_id: s, gsm_id: s, fabric_id: s, importer_id: s, size_id: s,
     print_type_id: s, print_size_id: s, print_location_id: s,
     packing: z.array(z.object({ packing_item_id: s, quantity: s })),
@@ -98,6 +100,7 @@ export function makeOrderSchema(ctx: SchemaContext) {
   }).superRefine((v, c) => {
     if (v.cancel) return
     const bad = (path: string, message: string) => c.addIssue({ code: 'custom', path: [path], message })
+    if (v.sellable_variant_id === '') { bad('sellable_variant_id', 'Choose a product, colour and size.'); return }
     if (!v.product_id) bad('product_id', 'Choose a product.')
     if (!v.variant_id) bad('variant_id', 'Choose a product type.')
     if (!v.color_id) bad('color_id', 'Choose a colour.')
@@ -194,7 +197,7 @@ export function toSavePayload(v: OrderFormValues, minorDigits: number, tables: T
     const manual = (state: string, raw: string) => (state === 'manual' || state === 'saved' ? m(raw) : null)
     const usesManual = [q.tshirt.state, q.print.state, q.packaging.state].some((x) => x === 'manual' || (x === 'saved' && i.manual_reason.trim() !== ''))
     return {
-      ...(i.id ? { id: i.id } : {}), ...(i.cancel ? { cancel: true } : {}),
+      ...(i.id ? { id: i.id } : {}), ...(i.cancel ? { cancel: true } : {}), ...(i.sellable_variant_id ? { sellable_variant_id: i.sellable_variant_id } : {}),
       category_id: i.category_id || null, product_id: i.product_id, variant_id: i.variant_id, color_id: i.color_id, gsm_id: i.gsm_id, fabric_id: i.fabric_id,
       importer_id: i.importer_id || null, size_id: i.size_id, print_type_id: i.print_type_id, print_size_id: i.print_size_id || null, print_location_id: i.print_location_id || null,
       packing: i.packing.filter((p) => p.packing_item_id).map((p) => ({ packing_item_id: p.packing_item_id, quantity: Number(p.quantity) })),

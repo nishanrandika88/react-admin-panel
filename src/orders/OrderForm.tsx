@@ -3,6 +3,8 @@ import { Check, Plus, Trash2, X } from 'lucide-react'
 import { useId, useMemo, useState, type ReactNode } from 'react'
 import { useFieldArray, useForm, useWatch, type Control, type FieldErrors, type Resolver, type UseFormRegister, type UseFormSetValue } from 'react-hook-form'
 import { useCustomerByPhone } from '../customers/api'
+import type { Need } from '../products/resolve'
+import { ProductLine, ShortageNotice, type ProductCatalog } from './ProductLine'
 import { InfoTip } from '../components/InfoTip'
 import { Panel } from '../components/Panel'
 import { Field } from '../components/Field'
@@ -23,6 +25,8 @@ export const blankItem = (tables?: Tables): ItemFormValues => ({
   print_type_id: '', print_size_id: '', print_location_id: '', packing: defaultLines(tables, false), tshirt_manual: '', print_manual: '', packaging_manual: '', manual_reason: '',
   design_source: 'custom', design_option: '', design_id: '',
 })
+/** A new product-based line: the customer picks a design, colour and size; the recipe fills in the rest. */
+export const blankProductItem = (tables?: Tables): ItemFormValues => ({ ...blankItem(tables), packing: [], sellable_variant_id: '' })
 export const blankOrder = (today: string, tables?: Tables): OrderFormValues => ({
   ordered_date: today, customer_name: '', contact_number: '', address: '', payment_type: 'paid', tracking_number: '', note: '',
   courier_partner_id: '', courier_lane_id: '', courier_category_id: '', weight_kg: '', courier_override: '', courier_reason: '',
@@ -49,6 +53,10 @@ interface Props {
   stock?: Map<string, number>
   /** offer the saved name and address when the typed number belongs to a returning customer (needs the query client) */
   recognizeCustomers?: boolean
+  /** products that can be ordered (published recipe). Without it only the older attribute-based lines are offered. */
+  catalog?: ProductCatalog
+  /** stock_availability.available by stock key, for the "not enough in stock" notice */
+  availability?: Map<string, number>
 }
 
 type Err = { message?: string } | undefined
@@ -259,7 +267,7 @@ function ItemCard({ index, canRemoveNow, tables, control, register, setValue, er
   )
 }
 
-export function OrderForm({ mode, defaults, tables, currency, marginPercent, today, onSubmit, onCancel, itemsLocked = false, legacy = false, courierSaved, extrasSaved, stock, recognizeCustomers = false }: Props) {
+export function OrderForm({ mode, defaults, tables, currency, marginPercent, today, onSubmit, onCancel, itemsLocked = false, legacy = false, courierSaved, extrasSaved, stock, recognizeCustomers = false, catalog, availability }: Props) {
   const editing = mode === 'edit'
   const schema = useMemo(() => makeOrderSchema({ minorDigits: currency.digits, tables, today, editing, legacy, courierSaved, extrasSaved }), [currency.digits, tables, today, editing, legacy, courierSaved, extrasSaved])
   const { register, control, handleSubmit, setValue, formState: { errors, isSubmitting, submitCount } } = useForm<OrderFormValues>({
@@ -269,6 +277,8 @@ export function OrderForm({ mode, defaults, tables, currency, marginPercent, tod
   const { fields, append, remove } = useFieldArray({ control, name: 'items' })
   const w = useWatch({ control }) as Partial<OrderFormValues>
   const [serverError, setServerError] = useState<string | null>(null)
+  const [needs, setNeeds] = useState<Record<string, Need[]>>({})
+  const setNeedsFor = (k: string, n: Need[]) => setNeeds((p) => (JSON.stringify(p[k] ?? []) === JSON.stringify(n) ? p : { ...p, [k]: n }))
 
   const items = (w.items ?? []) as ItemFormValues[]
   const money = (n: number) => formatMinor(n, currency.code, currency.digits)
@@ -333,11 +343,19 @@ export function OrderForm({ mode, defaults, tables, currency, marginPercent, tod
             {itemsLocked && <p className="notice">Items cannot be changed while the order is Ready or Dispatched. Move it back to In progress first. You can still edit the order details and courier.</p>}
             <fieldset disabled={itemsLocked} className="bare">
               {fields.map((f, i) => (
-                <ItemCard key={f.id} stock={stock} index={i} tables={tables} control={control} register={register} setValue={setValue} errors={errors} currency={currency}
-                  canRemoveNow={active.length > 1 || !!items[i]?.cancel}
-                  onRemove={() => (items[i]?.id ? setValue(`items.${i}.cancel`, true) : remove(i))} />
+                catalog && items[i]?.sellable_variant_id !== undefined
+                  ? <ProductLine key={f.id} fieldKey={f.id} index={i} catalog={catalog} tables={tables} control={control} register={register} setValue={setValue} errors={errors} currency={currency}
+                      canRemoveNow={active.length > 1 || !!items[i]?.cancel} onNeeds={setNeedsFor}
+                      onRemove={() => (items[i]?.id ? setValue(`items.${i}.cancel`, true) : remove(i))} />
+                  : <ItemCard key={f.id} stock={stock} index={i} tables={tables} control={control} register={register} setValue={setValue} errors={errors} currency={currency}
+                      canRemoveNow={active.length > 1 || !!items[i]?.cancel}
+                      onRemove={() => (items[i]?.id ? setValue(`items.${i}.cancel`, true) : remove(i))} />
               ))}
-              <div><button type="button" className="btn btn--add" onClick={() => append(blankItem(tables))}><Plus size={16} aria-hidden="true" />Add another item</button></div>
+              {catalog && <ShortageNotice available={availability} lines={fields.flatMap((f, i) => (items[i]?.cancel || items[i]?.sellable_variant_id === undefined || items[i]?.id ? [] : [needs[f.id] ?? []]))} />}
+              <div className="row-actions">
+                {catalog && <button type="button" className="btn btn--add" onClick={() => append(blankProductItem(tables))}><Plus size={16} aria-hidden="true" />Add a product</button>}
+                <button type="button" className={catalog ? 'btn btn--add btn--small' : 'btn btn--add'} onClick={() => append(blankItem(tables))}><Plus size={16} aria-hidden="true" />{catalog ? 'Add a custom garment (advanced)' : 'Add another item'}</button>
+              </div>
             </fieldset>
             </div>
           </Panel>

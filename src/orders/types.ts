@@ -94,6 +94,9 @@ export interface OrderItem {
   design_option: string | null
   design_id: string | null
   design_source: DesignSource
+  sellable_variant_id: string | null
+  sku_snapshot: string | null
+  product_name_snapshot: string | null
   status: ItemStatus
   done_at: string | null
   cancelled_at: string | null

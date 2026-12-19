@@ -3,6 +3,7 @@ import { useSearchParams } from 'react-router-dom'
 import { useIsAdmin } from '../catalog/api'
 import { EmptyState, ErrorState, LoadingState } from '../components/StateViews'
 import { useStock, useStockMutation } from '../inventory/api'
+import { AvailabilityPanel } from '../inventory/AvailabilityPanel'
 import { StockItemPicker } from '../inventory/StockItemPicker'
 import { blankKey, describeKey, keyColumns, keyComplete, keyFromRow, KIND_LABEL, lowStockRows, stockRows, type Kind, type StockKey } from '../inventory/stock'
 import { formatMinor } from '../lib/money'
@@ -13,8 +14,8 @@ import { InfoTip } from '../components/InfoTip'
 import { PackagePlus, SlidersHorizontal } from 'lucide-react'
 import { TableCard } from '../components/TableCard'
 
-type Tab = 'levels' | 'receive' | 'adjust' | 'history'
-const TAB_LABEL: Record<Tab, string> = { levels: 'Stock levels', receive: 'Receive stock', adjust: 'Adjust stock', history: 'History' }
+type Tab = 'levels' | 'availability' | 'receive' | 'adjust' | 'history'
+const TAB_LABEL: Record<Tab, string> = { levels: 'Stock levels', availability: 'Availability', receive: 'Receive stock', adjust: 'Adjust stock', history: 'History' }
 
 function MoveForm({ type, data, today, initial }: { type: 'receipt' | 'adjustment'; data: RefData; today: string; initial: StockKey }) {
   const m = useStockMutation()
@@ -138,7 +139,7 @@ export function InventoryPage() {
   const t = data.tables
   const today = todayIn(settings.data.timezone)
   const money = (n: number) => formatMinor(n, data.settings.currency_code, data.settings.currency_minor_digits)
-  const tabs: Tab[] = isAdmin ? ['levels', 'receive', 'adjust', 'history'] : ['levels', 'receive', 'history']
+  const tabs: Tab[] = isAdmin ? ['levels', 'availability', 'receive', 'adjust', 'history'] : ['levels', 'availability', 'receive', 'history']
   const go = (to: Tab, k: StockKey) => { setPrefill(k); setFormKey((n) => n + 1); setTab(to) }
 
   const allRows = stockRows(stock.data.levels, stock.data.alerts, kind, t)
@@ -186,6 +187,8 @@ export function InventoryPage() {
           )}
         </section>
       )}
+
+      {tab === 'availability' && <AvailabilityPanel tables={t} today={today} />}
 
       {tab === 'receive' && <MoveForm key={`r${formKey}`} type="receipt" data={data} today={today} initial={prefill} />}
       {tab === 'adjust' && isAdmin && <MoveForm key={`a${formKey}`} type="adjustment" data={data} today={today} initial={prefill} />}

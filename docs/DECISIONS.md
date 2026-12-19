@@ -2,6 +2,20 @@
 
 Newest first. Planning detail lives in [PLAN.md](PLAN.md) and [SCHEMA.md](SCHEMA.md).
 
+## Upgrade 2 — Recipes, transfer stock, reservations and availability (2026-12-19, not yet merged)
+
+Migration `20261219000200_recipes_reservations.sql`. Legacy (attribute-based) order lines, their prices and their stock numbers are unchanged; the whole existing orders/inventory/hardening test set still passes.
+
+- **Orders are now built from products.** A new order line picks design > product > colour > size (a sellable variant). The line stores the SKU, product name and recipe version it was saved with. The older "custom garment" line stays as an advanced option; existing orders keep theirs. A product line is never edited in place: cancel it and add a new one.
+- **Recipes** are per sellable product (a design on a garment type and audience), so one recipe serves every colour and size. Lines: one blank garment (GSM + fabric; colour and size come from the variant), at most one print transfer (a print size of the design's technique) and any packing, each used per item, once per order or once per shipment (a packing item must be used the way Reference data sets it up). Versions: admins save a draft (`save_recipe_lines`) and publish it (`activate_recipe`); the previous version is retired. Published versions never change and have no client write access. A product with no published recipe cannot be ordered, and the order form says so.
+- **Pricing is unchanged.** A product line fills the same garment/print/packing columns an older line uses, so the existing Price list, manual-price rule and margin apply. Price lists by variant, channel and date are a later increment.
+- **Transfers are stock by design.** `transfer_movements` is an append-only ledger (receipt by staff, adjustment by admin with a reason) keyed by design + print size. The older print stock (print type + size) remains for older orders.
+- **Reservations.** Saving an order reserves the recipe's inputs (`stock_reservations`, one row per line and input; per-order and per-shipment inputs once per order). Editing an order re-syncs them (quantities update, removed inputs are released). A reservation is released or consumed exactly once and never changes afterwards (database guard). Cancelling a line or order releases; **dispatching consumes (interim rule)** until the production step exists, which will consume when an item is pressed. Clients cannot write reservations.
+- **Shortages never block an order.** Available can go negative; the order form warns ("Not enough in stock ... you can still save the order") and Inventory > Availability flags the line as Short. A backorder status per line is not built yet; the warning and the negative available figure are the signal.
+- **Availability** = on hand (received + adjusted − older-order use − consumed) − reserved. Inbound and On hold are shown as 0 until purchasing and returns exist. Product lines are excluded from the older `stock_levels` view so nothing is counted twice.
+- **Per-shipment** inputs are treated as per order for now (an order has one parcel).
+- **Not built yet:** production (operator, quality check, rework/scrap, consuming at press), purchase orders and receipts, price lists by variant, returns.
+
 ## Upgrade 1 — Customers, designs/products/variants and product pictures (2026-12-19, not yet merged)
 
 Migration `20261219000100_customers_products_images.sql`. Additive: no column or row of an existing table is changed except `orders.customer_id` (new, nullable).

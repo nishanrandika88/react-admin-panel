@@ -3,7 +3,10 @@ import { useReference } from '../reference/api'
 import { useStock } from '../inventory/api'
 import { EmptyState, ErrorState, LoadingState } from '../components/StateViews'
 import { OrderError, todayIn, useOrder, useSaveOrder, useShopSettings } from '../orders/api'
-import { blankOrder, OrderForm } from '../orders/OrderForm'
+import { blankOrder, blankProductItem, OrderForm } from '../orders/OrderForm'
+import { AVAILABILITY_KEY, useAvailability, useCatalog, useRecipes } from '../products/api'
+import { activeRecipe } from '../products/resolve'
+import { useMemo } from 'react'
 import { minorToInput } from '../orders/totals'
 import { itemsEditable } from '../orders/transitions'
 import { extraKey } from '../orders/quote'
@@ -20,8 +23,14 @@ export function OrderFormPage({ mode }: { mode: 'create' | 'edit' }) {
   const settings = useShopSettings()
   const detail = useOrder(mode === 'edit' ? id : undefined)
   const save = useSaveOrder()
+  const catalogQ = useCatalog()
+  const recipesQ = useRecipes()
+  const availQ = useAvailability()
+  const catalog = useMemo(() => (catalogQ.data && recipesQ.data ? { ...catalogQ.data, recipes: recipesQ.data.recipes, lines: recipesQ.data.lines } : undefined), [catalogQ.data, recipesQ.data])
+  const availability = useMemo(() => (availQ.data ? new Map(availQ.data.map((a) => [a.stock_key, a.available])) : undefined), [availQ.data])
+  void AVAILABILITY_KEY
 
-  const loading = ref.isPending || settings.isPending || (mode === 'edit' && detail.isPending)
+  const loading = ref.isPending || settings.isPending || catalogQ.isPending || recipesQ.isPending || (mode === 'edit' && detail.isPending)
   const failed = ref.isError || settings.isError || (mode === 'edit' && detail.isError)
   const title = mode === 'edit' ? 'Edit order' : 'New order'
   if (loading) return <><h1>{title}</h1><LoadingState label="Loading…" /></>
@@ -58,7 +67,7 @@ export function OrderFormPage({ mode }: { mode: 'create' | 'edit' }) {
         print_type_id: i.print_type_id ?? '', print_size_id: i.print_size_id ?? '', print_location_id: i.print_location_id ?? '',
         packing: i.packing.map((p) => ({ packing_item_id: p.packing_item_id, quantity: String(p.quantity) })),
         tshirt_manual: mm(i.tshirt_manual_minor), print_manual: mm(i.print_manual_minor), packaging_manual: mm(i.packaging_manual_minor),
-        manual_reason: i.manual_reason ?? '', design_option: i.design_option ?? '', design_id: i.design_id ?? '', design_source: i.design_source,
+        manual_reason: i.manual_reason ?? '', design_option: i.design_option ?? '', design_id: i.design_id ?? '', design_source: i.design_source, ...(i.sellable_variant_id ? { sellable_variant_id: i.sellable_variant_id } : {}),
       }
       return { ...base, snapshot: { key: priceKey(base), tshirt: i.tshirt_price_minor ?? 0, print: i.print_price_minor ?? 0, packaging: i.packaging_price_minor ?? 0 } }
     }
@@ -78,12 +87,13 @@ export function OrderFormPage({ mode }: { mode: 'create' | 'edit' }) {
     }
   } else {
     defaults = blankOrder(today, tables)
+    if (catalog?.products.some((p) => !p.archived_at && activeRecipe(catalog.recipes, p.id))) defaults = { ...defaults, items: [blankProductItem(tables)] }
   }
 
   return (
     <>
       <h1>{mode === 'edit' ? `Edit ${detail.data?.order.display_id}` : title}</h1>
-      <OrderForm recognizeCustomers
+      <OrderForm recognizeCustomers catalog={legacy ? undefined : catalog} availability={availability}
         mode={mode}
         defaults={defaults}
         tables={tables}

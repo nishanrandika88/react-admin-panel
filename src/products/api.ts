@@ -1,6 +1,7 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { getSupabase } from '../lib/supabase'
 import { IMAGE_BUCKET, uploadWithProgress } from './upload'
+import type { Recipe, RecipeLine } from './resolve'
 import { newImagePath, OWNER_COLUMN, validateProductImage, type ImageKind, type OwnerKind, type ProductImage } from './images'
 
 export const CATALOG_KEY = ['catalog'] as const
@@ -125,5 +126,67 @@ export function useImageRpc() {
       if (error) fail(error)
     },
     onSuccess: () => qc.invalidateQueries({ queryKey: CATALOG_KEY }),
+  })
+}
+
+// ---------------------------------------------------------------- recipes
+export const RECIPES_KEY = ['recipes'] as const
+export interface Recipes { recipes: Recipe[]; lines: RecipeLine[] }
+
+export const useRecipes = () => useQuery({
+  queryKey: RECIPES_KEY,
+  queryFn: async (): Promise<Recipes> => {
+    const db = getSupabase()
+    const [r, l] = await Promise.all([
+      db.from('recipes').select('id,sellable_product_id,version,status,note,activated_at').order('version'),
+      db.from('recipe_lines').select('id,recipe_id,input_kind,gsm_id,fabric_id,print_size_id,packing_item_id,quantity,basis,sort_order').order('sort_order'),
+    ])
+    if (r.error || l.error) throw new Error('Could not load recipes. Check your connection and try again.')
+    return { recipes: r.data as Recipe[], lines: l.data as RecipeLine[] }
+  },
+})
+
+export type RecipeOp =
+  | { op: 'draft'; productId: string }
+  | { op: 'lines'; recipeId: string; lines: Record<string, unknown>[] }
+  | { op: 'publish'; recipeId: string }
+
+export function useRecipeWrite() {
+  const qc = useQueryClient()
+  return useMutation({
+    mutationFn: async (o: RecipeOp) => {
+      const db = getSupabase()
+      const { error } = o.op === 'draft' ? await db.from('recipes').insert({ sellable_product_id: o.productId })
+        : o.op === 'lines' ? await db.rpc('save_recipe_lines', { p_recipe: o.recipeId, p_lines: o.lines })
+        : await db.rpc('activate_recipe', { p_recipe: o.recipeId })
+      if (error) fail(error)
+    },
+    onSuccess: () => qc.invalidateQueries({ queryKey: RECIPES_KEY }),
+  })
+}
+
+// ---------------------------------------------------------------- availability
+export const AVAILABILITY_KEY = ['availability'] as const
+export interface Availability { stock_key: string; kind: string; on_hand: number; reserved: number; available: number; inbound: number; on_hold: number }
+
+export const useAvailability = () => useQuery({
+  queryKey: AVAILABILITY_KEY,
+  queryFn: async (): Promise<Availability[]> => {
+    const { data, error } = await getSupabase().from('stock_availability').select('*')
+    if (error) throw new Error('Could not load availability. Check your connection and try again.')
+    return ((data ?? []) as Record<string, unknown>[]).map((r) => ({
+      stock_key: String(r.stock_key), kind: String(r.kind), on_hand: Number(r.on_hand), reserved: Number(r.reserved), available: Number(r.available), inbound: Number(r.inbound), on_hold: Number(r.on_hold),
+    }))
+  },
+})
+
+export function useTransferMovement() {
+  const qc = useQueryClient()
+  return useMutation({
+    mutationFn: async (values: Record<string, unknown>) => {
+      const { error } = await getSupabase().from('transfer_movements').insert(values)
+      if (error) fail(error)
+    },
+    onSuccess: () => { void qc.invalidateQueries({ queryKey: AVAILABILITY_KEY }); void qc.invalidateQueries({ queryKey: ['transfers'] }) },
   })
 }

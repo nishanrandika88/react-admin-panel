@@ -4,11 +4,14 @@ import { useAuth } from '../auth/AuthContext'
 import { Field } from '../components/Field'
 import { InfoTip } from '../components/InfoTip'
 import { EmptyState, ErrorState, LoadingState } from '../components/StateViews'
-import { AUDIENCES, AUDIENCE_LABEL, useCatalog, useCatalogWrite, type Audience, type Catalog, type Design, type SellableProduct } from '../products/api'
+import { RecipePanel } from '../products/RecipePanel'
+import type { Recipe, RecipeLine } from '../products/resolve'
+import { AUDIENCES, AUDIENCE_LABEL, useCatalog, useCatalogWrite, useRecipes, type Audience, type Catalog, type Design, type SellableProduct } from '../products/api'
 import { ImageGallery } from '../products/ImageGallery'
 import { imagesFor } from '../products/images'
 import { useReference, type Row } from '../reference/api'
 
+type RecipeLk = { gsm_options: Row[]; fabrics: Row[]; print_sizes: Row[]; print_types: Row[]; packing_items: Row[] }
 const nm = (r: Row | undefined) => String(r?.name ?? r?.label ?? '—')
 const active = (rows: Row[]) => rows.filter((r) => !r.archived_at)
 
@@ -86,7 +89,7 @@ function AddVariants({ product, cat, lk }: { product: SellableProduct; cat: Cata
   )
 }
 
-function ProductCard({ product, cat, lk, isAdmin }: { product: SellableProduct; cat: Catalog; lk: { variants: Row[]; colors: Row[]; sizes: Row[] }; isAdmin: boolean }) {
+function ProductCard({ product, cat, lk, isAdmin, rc }: { product: SellableProduct; cat: Catalog; lk: { variants: Row[]; colors: Row[]; sizes: Row[]; recipeLk: RecipeLk }; isAdmin: boolean; rc: { recipes: Recipe[]; lines: RecipeLine[] } }) {
   const write = useCatalogWrite()
   const [open, setOpen] = useState(false), [pics, setPics] = useState<string | null>(null), [error, setError] = useState<string | null>(null)
   const variants = cat.variants.filter((v) => v.sellable_product_id === product.id && !v.archived_at)
@@ -95,6 +98,7 @@ function ProductCard({ product, cat, lk, isAdmin }: { product: SellableProduct; 
     <div className="card stack">
       <h3>{product.name} <span className="badge">{variants.length} variant{variants.length === 1 ? '' : 's'}</span></h3>
       {error && <p role="alert" className="form-error">{error}</p>}
+      <RecipePanel product={product} designPrintTypeId={cat.designs.find((d) => d.id === product.design_id)?.print_type_id ?? null} recipes={rc.recipes} lines={rc.lines} lk={lk.recipeLk} isAdmin={isAdmin} />
       <ImageGallery owner="product" ownerId={product.id} label={product.name} images={imagesFor(cat.images, 'product', product.id)} />
       {variants.length === 0 ? <p className="muted">No colours or sizes yet. Add them below.</p> : (
         <div className="table-wrap"><table className="cards-on-phone">
@@ -114,7 +118,7 @@ function ProductCard({ product, cat, lk, isAdmin }: { product: SellableProduct; 
   )
 }
 
-function DesignCard({ design, cat, lk, isAdmin }: { design: Design; cat: Catalog; lk: { variants: Row[]; products: Row[]; colors: Row[]; sizes: Row[]; printTypes: Row[] }; isAdmin: boolean }) {
+function DesignCard({ design, cat, lk, isAdmin, rc }: { design: Design; cat: Catalog; lk: { variants: Row[]; products: Row[]; colors: Row[]; sizes: Row[]; printTypes: Row[]; recipeLk: RecipeLk }; isAdmin: boolean; rc: { recipes: Recipe[]; lines: RecipeLine[] } }) {
   const [adding, setAdding] = useState(false)
   const write = useCatalogWrite()
   const [error, setError] = useState<string | null>(null)
@@ -126,7 +130,7 @@ function DesignCard({ design, cat, lk, isAdmin }: { design: Design; cat: Catalog
       {design.description && <p className="muted">{design.description}</p>}
       {error && <p role="alert" className="form-error">{error}</p>}
       <ImageGallery owner="design" ownerId={design.id} label={design.name} images={imagesFor(cat.images, 'design', design.id)} />
-      {products.map((p) => <ProductCard key={p.id} product={p} cat={cat} lk={lk} isAdmin={isAdmin} />)}
+      {products.map((p) => <ProductCard key={p.id} product={p} cat={cat} lk={lk} isAdmin={isAdmin} rc={rc} />)}
       {products.length === 0 && <p className="muted">Not sold on any garment yet. Add a product to choose the garment type and audience.</p>}
       {isAdmin && (adding ? <NewProduct design={design} lk={lk} onDone={() => setAdding(false)} />
         : <div className="row-actions"><button type="button" className="btn" onClick={() => setAdding(true)}><Plus size={16} aria-hidden="true" />Add product</button>
@@ -140,11 +144,12 @@ export function ProductsPage() {
   const isAdmin = state.status === 'signedIn' && state.profile.role === 'admin'
   const cat = useCatalog()
   const refData = useReference()
+  const recipes = useRecipes()
   const [creating, setCreating] = useState(false)
   const [q, setQ] = useState('')
   const lk = useMemo(() => {
     const t = refData.data?.tables ?? {}
-    return { variants: t.product_variants ?? [], products: t.products ?? [], colors: t.colors ?? [], sizes: t.sizes ?? [], printTypes: t.print_types ?? [] }
+    return { variants: t.product_variants ?? [], products: t.products ?? [], colors: t.colors ?? [], sizes: t.sizes ?? [], printTypes: t.print_types ?? [], recipeLk: { gsm_options: t.gsm_options ?? [], fabrics: t.fabrics ?? [], print_sizes: t.print_sizes ?? [], print_types: t.print_types ?? [], packing_items: t.packing_items ?? [] } }
   }, [refData.data])
   const designs = (cat.data?.designs ?? []).filter((d) => !d.archived_at && d.name.toLowerCase().includes(q.trim().toLowerCase()))
 
@@ -163,7 +168,7 @@ export function ProductsPage() {
             <div className="field"><label htmlFor="p-search">Search designs</label><input id="p-search" type="search" value={q} onChange={(e) => setQ(e.target.value)} autoComplete="off" /></div>
             {designs.length === 0
               ? <EmptyState title={q ? 'No designs match that search' : 'No designs yet'}>{q ? 'Try a different name.' : isAdmin ? 'Start with New design. Pictures are optional and can be added later.' : 'An administrator adds designs. You can add pictures once they exist.'}</EmptyState>
-              : designs.map((d) => <DesignCard key={d.id} design={d} cat={cat.data} lk={lk} isAdmin={isAdmin} />)}
+              : designs.map((d) => <DesignCard key={d.id} design={d} cat={cat.data} lk={lk} isAdmin={isAdmin} rc={recipes.data ?? { recipes: [], lines: [] }} />)}
           </div>
         )}
     </>
