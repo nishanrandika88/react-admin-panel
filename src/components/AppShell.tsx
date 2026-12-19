@@ -95,7 +95,7 @@ export function AppShell() {
             <Menu size={18} strokeWidth={1.75} aria-hidden="true" />
           </button>
           <p className="crumbs" aria-label="Current page">
-            <span className="muted">Workspace</span>
+            <span className="muted">{current?.group ?? "Workspace"}</span>
             {current && <><span className="crumbs__sep" aria-hidden="true">/</span><span className="crumbs__here">{current.label}</span></>}
           </p>
           <button type="button" className="btn shell__signout" onClick={() => void signOut()}>

@@ -1,0 +1,31 @@
+name: CI
+
+# Runs on every pull request and on pushes to main. Read-only: it needs no secrets and never touches Supabase or Vercel.
+# The database tests run in-process (PGlite) as part of `npm test`; the real-stack e2e scripts need Docker and are not run here.
+on:
+  pull_request:
+  push:
+    branches: [main]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  checks:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+          cache: npm
+      - run: npm ci
+      - run: npm run lint
+      - run: npm run typecheck
+      - run: npm test
+      - run: npm run build

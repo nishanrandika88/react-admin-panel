@@ -361,3 +361,8 @@ See PLAN.md/SCHEMA.md. Greenfield repo; design proposed, nothing applied.
 - **One source of truth.** An item with a live job cannot be ticked Done or reopened by hand (the server refuses, with a clear message). Cancelling the item cancels its job.
 - **History.** Every step is stored append-only (who, when, which operator, note).
 - **Not done yet:** timing and throughput reports, operator performance, per-station capacity, splitting one item across several presses, and tracking printed-piece stock (finished goods).
+
+## Sidebar regrouping and CI
+
+- **Sidebar** is now grouped by job, in working order: Overview (Dashboard), Products (Products, Price list), Purchasing, Stock (Inventory), Production, Orders (Orders, Returns, COD cash, Customers), Settings (Reference data, Users, Settings). No screens were added, removed or renamed and no URLs changed. Admin-only links are hidden from staff, and a group with no visible link is not shown. The header breadcrumb now shows the current page's group.
+- **CI** (`.github/workflows/ci.yml`) runs on every pull request and on pushes to `main`: install, lint, typecheck, tests (this includes the database tests, which run in-process with PGlite), and build. It is read-only, uses no secrets, and never touches Supabase or Vercel. The real-stack end-to-end scripts need Docker and a local Supabase, so they are not run in CI. To make it a gate, enable branch protection on `main` and require the `checks` job (a GitHub setting, not something the repository can switch on by itself).

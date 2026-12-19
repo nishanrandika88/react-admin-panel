@@ -28,6 +28,26 @@ describe('app shell', () => {
     expect(nav.getByRole('link', { name: 'Orders' })).toBeInTheDocument()   // still reachable: icons stay, labels are visually hidden
   })
 
+  it('groups the sidebar by job, in working order, and every screen is in exactly one group', () => {
+    renderWithAuth(<App />, signedIn(adminProfile))
+    const nav = screen.getByRole('navigation', { name: 'Primary' })
+    const headings = [...nav.querySelectorAll('.nav__label')].map((e) => e.textContent)
+    expect(headings).toEqual(['Overview', 'Products', 'Purchasing', 'Stock', 'Production', 'Orders', 'Settings'])
+    const lists = [...nav.querySelectorAll('ul')].map((ul) => [...ul.querySelectorAll('a')].map((a) => a.textContent))
+    expect(lists).toEqual([['Dashboard'], ['Products', 'Price list'], ['Purchasing'], ['Inventory'], ['Production'], ['Orders', 'Returns', 'COD cash', 'Customers'], ['Reference data', 'Users', 'Settings']])
+  })
+
+  it('staff never see an empty group', () => {
+    renderWithAuth(<App />, signedIn(staffProfile))
+    const nav = screen.getByRole('navigation', { name: 'Primary' })
+    for (const ul of nav.querySelectorAll('ul')) expect(ul.querySelectorAll('a').length).toBeGreaterThan(0)
+  })
+
+  it('the breadcrumb names the group of the current page', () => {
+    renderWithAuth(<App />, signedIn(staffProfile), '/returns')
+    expect(within(screen.getByLabelText('Current page')).getByText('Orders')).toBeInTheDocument()
+  })
+
   it('admins see the Users link', () => {
     renderWithAuth(<App />, signedIn(adminProfile))
     expect(screen.getByRole('link', { name: 'Users' })).toBeInTheDocument()

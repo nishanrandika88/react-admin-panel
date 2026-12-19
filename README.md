@@ -147,6 +147,8 @@ This is enforced in the database (RLS, column-level grants, triggers), not only 
 | `npm run build` | Typecheck then production build |
 | `npm run test:e2e`, `:catalog`, `:reference`, `:orders` | Scripts against the **real local Supabase stack** (real Auth, PostgREST, Postgres). Run `supabase db reset` before each; they use throwaway users |
 
+The same lint, typecheck, test and build run in GitHub Actions on every pull request and on pushes to `main` (`.github/workflows/ci.yml`; no secrets, never touches Supabase or Vercel). To make it block merging, turn on branch protection for `main` in GitHub and require the `checks` job.
+
 Project layout: `src/` app · `supabase/migrations/` schema, RLS, seeds · `supabase/functions/` Edge Functions (`_shared/handlers.ts` holds the tested logic) · `db-tests/` database tests · `integration/` real-stack scripts · `docs/` plan, schema, decisions.
 
 ## Known limitations
