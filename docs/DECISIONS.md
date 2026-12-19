@@ -391,3 +391,12 @@ See PLAN.md/SCHEMA.md. Greenfield repo; design proposed, nothing applied.
 - **Orders are unaffected.** Saved orders keep the price they were made at; the history only explains how the price list changed over time.
 - **Limits.** Last 200 changes. Renaming a packing item is not shown (the price did not change). There is no required "reason" field yet.
 - **Not done (needs a decision from the owner):** separate price lists per sales channel or per date range, and a required reason on each price change. These change how orders are priced, so they were left out rather than guessed.
+
+## Supplier payments
+
+- **What.** Admins record payments against a placed purchase order (cash, bank transfer or other, with a reference). Each order shows *paid*, *owed for goods received* and *prepaid*.
+- **Owed means received.** Owed = value of goods actually received (received quantity x the order cost) minus payments. Money paid before the goods arrive is shown as *prepaid*, not owed.
+- **Safe by design.** Payments are immutable and idempotent (client key). A wrong payment is corrected with a reversal that needs a reason; a payment can be reversed once and a reversal cannot be reversed. A payment can never take the total paid above the order total, and draft or cancelled orders cannot be paid.
+- **Cancelling.** An order with money paid cannot be cancelled until the payment is reversed (`cancel_purchase_order` was replaced to check this). Closing short is unaffected.
+- **Admin only.** Staff cannot see payments or balances (RLS on the table; the balance view returns nothing to non-admins).
+- **Not done yet:** supplier invoices (matching an invoice number and amount to receipts), a per-supplier total across orders, paying several orders in one go, and refunds from a supplier.

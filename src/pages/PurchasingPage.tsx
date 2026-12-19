@@ -9,6 +9,7 @@ import { todayIn, useShopSettings } from '../orders/api'
 import { parseMoney } from '../orders/totals'
 import { useCatalog } from '../products/api'
 import { usePurchasing, usePurchasingWrite, type LineInput, type PurchaseLine, type PurchaseOrder } from '../purchasing/api'
+import { PaymentsPanel } from '../purchasing/PaymentsPanel'
 import { ItemShapePicker } from '../purchasing/ItemShapePicker'
 import { describeShape, emptyShape, PO_STATUS_LABEL, shapeComplete, shapeFromRow, shapeKey, shapeToDb, type ItemShape } from '../purchasing/items'
 import { useReference, type RefData, type Row } from '../reference/api'
@@ -199,6 +200,7 @@ function PoDetail({ ctx, po, lines, receipts, isAdmin, today, go }: { ctx: Ctx; 
       )}
       <Err msg={err} />
       {done && <p role="status">{done}</p>}
+      {isAdmin && po.status !== 'draft' && po.status !== 'cancelled' && <PaymentsPanel poId={po.id} today={today} digits={ctx.data.settings.currency_minor_digits} money={ctx.money} />}
       {receipts.length > 0 && (
         <section aria-label="Receipts"><h3>Receipts</h3>
           <ul>{receipts.map((r) => <li key={r.id}>{r.display_id} · {r.received_on}{r.note ? ` · ${r.note}` : ''}</li>)}</ul></section>

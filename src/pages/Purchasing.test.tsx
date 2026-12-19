@@ -7,7 +7,7 @@ import { PurchasingPage } from './PurchasingPage'
 // Fixture values are test data, not business data.
 const h = vi.hoisted(() => ({ rpcs: [] as { fn: string; args: Record<string, unknown> }[], rpcError: null as null | { message: string; hint: string } }))
 vi.mock('../lib/supabase', () => ({
-  getSupabase: () => ({ rpc: async (fn: string, args: Record<string, unknown>) => { h.rpcs.push({ fn, args }); return h.rpcError ? { data: null, error: h.rpcError } : { data: 'new-id', error: null } } }),
+  getSupabase: () => ({ from: () => { const q: Record<string, unknown> = { select: () => q, order: () => q, then: (f: (v: unknown) => unknown) => Promise.resolve({ data: [], error: null }).then(f) }; return q }, rpc: async (fn: string, args: Record<string, unknown>) => { h.rpcs.push({ fn, args }); return h.rpcError ? { data: null, error: h.rpcError } : { data: 'new-id', error: null } } }),
 }))
 vi.mock('../reference/api', async (orig) => ({
   ...(await orig<typeof import('../reference/api')>()),
