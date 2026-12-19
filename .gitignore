@@ -12,3 +12,5 @@ supabase/.branches
 
 # local-only corporate CA for Edge runtime (never commit)
 supabase/functions/_local-ca/
+
+*.tsbuildinfo
