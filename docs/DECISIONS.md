@@ -318,3 +318,14 @@ See PLAN.md/SCHEMA.md. Greenfield repo; design proposed, nothing applied.
 **Drag to order.** The "Order" number column and field are gone from every reference-data list. Rows have a grip handle and are arranged by dragging (pointer, touch or keyboard: Tab to the handle, Space, arrow keys, Space) using `@dnd-kit` (MIT). A drop rewrites `sort_order` as 1..n for the list in one batch; new entries go to the end. Dragging is off while a search filter is active, and a list is paged at 50 rows (drag works within a page). Orders, price list and pickers already sorted by `sort_order`, so they follow the new order automatically.
 
 **Verified in Chrome:** dragging "ziplock bag" to the top of Packing items persisted (order after: ziplock bag, courier bag, cloth tag, tag code). Rail, tables and footers checked at 1280 px.
+
+## Upgrade 3: purchasing and receiving
+
+- **A purchase order never changes stock.** It is a plan. Placing it only makes the quantities show as *inbound* (Inventory → Availability). Stock goes up only when goods are recorded as received.
+- **Receipts are immutable and idempotent.** `receive_goods` writes append-only ledger movements (with supplier and cost) and takes a client key, so a double click or a retry cannot receive twice. It refuses more than is outstanding. Partial receipts are normal: the PO moves ordered → partly received → received.
+- **Who:** admins create, place, cancel and close POs and keep supplier items. Staff and admins can receive goods. All writes go through SECURITY DEFINER functions; the tables have no client write policies.
+- **Cancel vs close short:** a PO with nothing received can be cancelled (reason required). Once something arrived, it can only be closed short (reason required), which stops the rest counting as inbound. Mistakes in stock are fixed with a stock adjustment, never by editing a receipt.
+- **Purchasable items:** blank garments, print transfers (by design and print size) and packing items. Lines use the same stock key as the ledger, so receipts land on the right stock line.
+- **Supplier items** remember a supplier's own code and last agreed cost per item. They fill in on a new PO line but are copied (snapshot) onto the line, so later changes never rewrite old orders.
+- **Money:** integer minor units; currency is snapshotted on the PO.
+- **Not done yet:** payment to suppliers, supplier invoices, landed cost, returns to supplier.

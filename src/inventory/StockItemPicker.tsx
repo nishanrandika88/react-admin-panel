@@ -18,14 +18,16 @@ function Sel({ label, value, onChange, children, disabled }: { label: string; va
 }
 
 /** Picks what stock line a receipt or adjustment is for. Dependent choices reset when their parent changes. */
-export function StockItemPicker({ value, onChange, tables }: { value: StockKey; onChange: (k: StockKey) => void; tables: Tables }) {
+export function StockItemPicker({ value, onChange, tables, hideKind }: { value: StockKey; onChange: (k: StockKey) => void; tables: Tables; hideKind?: boolean }) {
   const set = (patch: Partial<StockKey>) => onChange({ ...value, ...patch })
   const opt = (r: Row, f = 'name') => <option key={r.id} value={r.id}>{String(r[f])}</option>
   return (
     <div className="form-grid form-grid--3">
-      <Sel label="Stock type" value={value.kind} onChange={(k) => onChange(blankKey(k as Kind))}>
-        {(Object.keys(KIND_LABEL) as Kind[]).map((k) => <option key={k} value={k}>{KIND_LABEL[k]}</option>)}
-      </Sel>
+      {!hideKind && (
+        <Sel label="Stock type" value={value.kind} onChange={(k) => onChange(blankKey(k as Kind))}>
+          {(Object.keys(KIND_LABEL) as Kind[]).map((k) => <option key={k} value={k}>{KIND_LABEL[k]}</option>)}
+        </Sel>
+      )}
       {value.kind === 'packing' && (
         <Sel label="Packing item" value={value.packing_item_id} onChange={(v) => set({ packing_item_id: v })}>
           <option value="">Choose…</option>{sorted(tables.packing_items, value.packing_item_id).map((r) => opt(r))}
