@@ -2,7 +2,7 @@ import { Plus } from 'lucide-react'
 import { useState, type FormEvent } from 'react'
 import { Link } from 'react-router-dom'
 import { useAuth } from '../auth/AuthContext'
-import { CUSTOMER_PAGE, useCustomerOrders, useCustomers, useSaveCustomer, useSetCustomerActive, type Customer, type CustomerInput } from '../customers/api'
+import { CUSTOMER_PAGE, useCustomerOrders, useCustomers, useDuplicateGroups, useMergeCustomers, useSaveCustomer, useSetCustomerActive, type Customer, type CustomerInput } from '../customers/api'
 import { Field } from '../components/Field'
 import { InfoTip } from '../components/InfoTip'
 import { EmptyState, ErrorState, LoadingState } from '../components/StateViews'
@@ -75,6 +75,77 @@ function CustomerForm({ customer, onDone }: { customer: Customer | null; onDone:
   )
 }
 
+/** Merge one customer into another. The reason is kept; the merged number leads to the kept customer from now on. */
+function MergeDialog({ source, target, onDone }: { source: Customer; target: Customer | null; onDone: () => void }) {
+  const merge = useMergeCustomers()
+  const [q, setQ] = useState('')
+  const [pick, setPick] = useState<Customer | null>(target)
+  const [reason, setReason] = useState('')
+  const [key] = useState(() => crypto.randomUUID())
+  const [err, setErr] = useState<string | null>(null)
+  const found = useCustomers(q, 0, false)
+  const candidates = (found.data?.rows ?? []).filter((c) => c.id !== source.id && !c.merged_into_id)
+  const submit = async () => {
+    setErr(null)
+    if (!pick) return setErr('Choose the customer to keep.')
+    if (!reason.trim()) return setErr('Enter a reason for the merge.')
+    try { await merge.mutateAsync({ sourceId: source.id, targetId: pick.id, reason, clientKey: key }); onDone() } catch (e) { setErr((e as Error).message) }
+  }
+  const line = (c: Customer) => `${c.display_id} · ${c.name} · ${c.phone}`
+  return (
+    <div className="card stack" role="group" aria-label={`Merge ${source.display_id}`}>
+      <h2>Merge {source.display_id}</h2>
+      <p><strong>{line(source)}</strong> will be deactivated and merged into the customer you keep.</p>
+      {!target && (
+        <div className="stack">
+          <SearchBox value={q} onChange={setQ} label="Find the customer to keep" />
+          {candidates.length > 0 && (
+            <ul className="stack">{candidates.slice(0, 8).map((c) => (
+              <li key={c.id}><label className="check"><input type="radio" name="keep" checked={pick?.id === c.id} onChange={() => setPick(c)} /> {line(c)}</label></li>
+            ))}</ul>
+          )}
+        </div>
+      )}
+      {pick && <p>Keep: <strong>{line(pick)}</strong></p>}
+      <ul>
+        <li>Their orders stay exactly as they are and appear under the customer you keep.</li>
+        <li>{source.phone} will lead to the kept customer, so a new order with that number does not create another record.</li>
+        <li>Blank email or address on the kept customer are filled in; nothing is overwritten. A record of the merge keeps everything.</li>
+        <li>This cannot be undone from the app.</li>
+      </ul>
+      <div className="field"><label htmlFor="merge-reason">Reason</label><input id="merge-reason" maxLength={300} value={reason} onChange={(e) => setReason(e.target.value)} /></div>
+      {err && <p role="alert" className="form-error">{err}</p>}
+      <div className="row-actions">
+        <button type="button" className="btn btn--danger" disabled={merge.isPending} onClick={() => void submit()}>{merge.isPending ? 'Merging…' : 'Merge customers'}</button>
+        <button type="button" className="btn" onClick={onDone}>Cancel</button>
+      </div>
+    </div>
+  )
+}
+
+/** Customers that share a name: likely the same person. Each can be merged into the oldest one. */
+function Duplicates({ isAdmin, onMerge }: { isAdmin: boolean; onMerge: (source: Customer, target: Customer) => void }) {
+  const groups = useDuplicateGroups()
+  if (groups.isPending) return <LoadingState label="Looking for duplicates…" />
+  if (groups.isError) return <ErrorState message={(groups.error as Error).message} onRetry={() => void groups.refetch()} />
+  if (groups.data.length === 0) return <EmptyState title="No likely duplicates">No two active customers share a name.</EmptyState>
+  return (
+    <div className="stack">
+      {groups.data.map((g) => (
+        <section key={g.name_key} className="card stack" aria-label={`Customers named ${g.name_key}`}>
+          <h2>{g.members[0]?.name ?? g.name_key} ({g.n})</h2>
+          <ul className="stack">{g.members.map((c) => <li key={c.id}>{c.display_id} · {c.phone} · {c.address || 'no address'}</li>)}</ul>
+          {isAdmin && g.members.length >= 2 && (
+            <div className="row-actions">
+              {g.members.slice(1).map((c) => <button key={c.id} type="button" className="btn btn--small" onClick={() => onMerge(c, g.members[0]!)}>{`Merge ${c.display_id} into ${g.members[0]!.display_id}`}</button>)}
+            </div>
+          )}
+        </section>
+      ))}
+    </div>
+  )
+}
+
 export function CustomersPage() {
   const { state } = useAuth()
   const isAdmin = state.status === 'signedIn' && state.profile.role === 'admin'
@@ -82,6 +153,8 @@ export function CustomersPage() {
   const [page, setPage] = useState(0)
   const [inactive, setInactive] = useState(false)
   const [editing, setEditing] = useState<Customer | 'new' | null>(null)
+  const [merging, setMerging] = useState<{ source: Customer; target: Customer | null } | null>(null)
+  const [tab, setTab] = useState<'all' | 'duplicates'>('all')
   const list = useCustomers(q, page, inactive)
   const toggle = useSetCustomerActive()
   const [actionError, setActionError] = useState<string | null>(null)
@@ -93,6 +166,13 @@ export function CustomersPage() {
         <h1>Customers <InfoTip label="About customers">A customer is saved automatically the first time you take an order with a new mobile number. When you enter the same number on a later order, the saved name and address are offered. Orders keep their own copy of the details, so editing a customer here never changes an old order.</InfoTip></h1>
         <button type="button" className="btn btn--primary" onClick={() => setEditing('new')}><Plus size={16} aria-hidden="true" />New customer</button>
       </div>
+      <nav aria-label="Customer views"><ul className="tabs">
+        <li><button type="button" className="btn" aria-pressed={tab === 'all'} onClick={() => setTab('all')}>All customers</button></li>
+        <li><button type="button" className="btn" aria-pressed={tab === 'duplicates'} onClick={() => setTab('duplicates')}>Possible duplicates</button></li>
+      </ul></nav>
+      {merging && <MergeDialog key={merging.source.id} source={merging.source} target={merging.target} onDone={() => setMerging(null)} />}
+      {tab === 'duplicates' && <Duplicates isAdmin={isAdmin} onMerge={(source, target) => setMerging({ source, target })} />}
+      {tab === 'all' && <>
       {editing && <CustomerForm key={editing === 'new' ? 'new' : editing.id} customer={editing === 'new' ? null : editing} onDone={() => setEditing(null)} />}
       {actionError && <p role="alert" className="form-error">{actionError}</p>}
       {list.isPending ? <LoadingState label="Loading customers…" />
@@ -117,7 +197,7 @@ export function CustomersPage() {
                 <tbody>
                   {list.data.rows.map((c) => (
                     <tr key={c.id}>
-                      <td data-label="Customer">{c.display_id}{c.archived_at && <> <span className="badge">Deactivated</span></>}</td>
+                      <td data-label="Customer">{c.display_id}{c.archived_at && <> <span className="badge">{c.merged_into_id ? 'Merged' : 'Deactivated'}</span></>}</td>
                       <td data-label="Name">{c.name}</td>
                       <td data-label="Mobile">{c.phone}</td>
                       <td data-label="Address">{c.address || '—'}</td>
@@ -125,7 +205,8 @@ export function CustomersPage() {
                         <span className="row-actions">
                           <button type="button" className="btn btn--small" onClick={() => setEditing(c)}>Edit <span className="sr-only">{c.name}</span></button>
                           <Link className="btn btn--small" to={`/orders?q=${encodeURIComponent(c.phone)}`}>Orders <span className="sr-only">of {c.name}</span></Link>
-                          {isAdmin && (
+                          {isAdmin && !c.archived_at && <button type="button" className="btn btn--small" onClick={() => setMerging({ source: c, target: null })}>Merge <span className="sr-only">{c.name} into another customer</span></button>}
+                          {isAdmin && !c.merged_into_id && (
                             <button type="button" className="btn btn--small" disabled={toggle.isPending}
                               onClick={() => { setActionError(null); toggle.mutate({ id: c.id, active: !!c.archived_at }, { onError: (e) => setActionError((e as Error).message) }) }}>
                               {c.archived_at ? 'Reactivate' : 'Deactivate'} <span className="sr-only">{c.name}</span>
@@ -139,6 +220,7 @@ export function CustomersPage() {
             )}
           </TableCard>
         )}
+      </>}
     </>
   )
 }

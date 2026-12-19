@@ -8,9 +8,9 @@ export const CUSTOMER_PAGE = 25
 
 export interface Customer {
   id: string; display_id: string; name: string; phone: string; email: string | null; address: string; notes: string | null
-  archived_at: string | null; created_at: string
+  archived_at: string | null; created_at: string; merged_into_id: string | null
 }
-const COLS = 'id,display_id,name,phone,email,address,notes,archived_at,created_at'
+const COLS = 'id,display_id,name,phone,email,address,notes,archived_at,created_at,merged_into_id'
 
 export class CustomerError extends Error {}
 function explain(e: { code?: string; message?: string; hint?: string | null }): string {
@@ -44,7 +44,8 @@ export const useCustomerByPhone = (phone: string) => useQuery({
   enabled: canLookUp(phone),
   staleTime: 30_000,
   queryFn: async () => {
-    const { data, error } = await getSupabase().from('customers').select(COLS).eq('phone_key', phoneKey(phone)).is('archived_at', null).maybeSingle()
+    // finds the customer by number, or through a number that was merged into them
+    const { data, error } = await getSupabase().rpc('customer_for_phone', { p_phone: phone }).maybeSingle()
     if (error) return null          // a lookup problem must never block taking an order
     return (data as Customer | null) ?? null
   },
@@ -88,9 +89,41 @@ export const useCustomerOrders = (customerId: string | null) => useQuery({
   queryKey: [...CUSTOMERS_KEY, 'orders', customerId],
   enabled: !!customerId,
   queryFn: async () => {
+    // includes the orders of customers that were merged into this one
+    const merged = await getSupabase().from('customers').select('id').eq('merged_into_id', customerId!)
+    const ids = [customerId!, ...((merged.data ?? []) as { id: string }[]).map((m) => m.id)]
     const { data, error } = await getSupabase().from('orders').select('id,display_id,ordered_date,status,order_total_minor,currency_code,currency_minor_digits')
-      .eq('customer_id', customerId!).order('ordered_date', { ascending: false }).limit(10)
+      .in('customer_id', ids).order('ordered_date', { ascending: false }).limit(10)
     if (error) throw new Error('Could not load this customer\'s orders.')
     return (data ?? []) as { id: string; display_id: string; ordered_date: string; status: string; order_total_minor: number; currency_code: string; currency_minor_digits: number }[]
   },
 })
+
+// ---------------------------------------------------------------- merging duplicates
+export interface DuplicateGroup { name_key: string; n: number; members: Customer[] }
+export const useDuplicateGroups = () => useQuery({
+  queryKey: [...CUSTOMERS_KEY, 'duplicates'],
+  queryFn: async (): Promise<DuplicateGroup[]> => {
+    const db = getSupabase()
+    const g = await db.from('customer_duplicate_names').select('name_key,customer_ids,n')
+    if (g.error) throw new Error('Could not look for duplicates. Check your connection and try again.')
+    const groups = (g.data ?? []) as { name_key: string; customer_ids: string[]; n: number }[]
+    const ids = groups.flatMap((x) => x.customer_ids)
+    if (ids.length === 0) return []
+    const c = await db.from('customers').select(COLS).in('id', ids)
+    if (c.error) throw new Error('Could not look for duplicates. Check your connection and try again.')
+    const byId = new Map(((c.data ?? []) as Customer[]).map((x) => [x.id, x]))
+    return groups.map((x) => ({ name_key: x.name_key, n: x.n, members: x.customer_ids.map((id) => byId.get(id)).filter((m): m is Customer => !!m) }))
+  },
+})
+
+export function useMergeCustomers() {
+  const qc = useQueryClient()
+  return useMutation({
+    mutationFn: async (a: { sourceId: string; targetId: string; reason: string; clientKey: string }) => {
+      const { error } = await getSupabase().rpc('merge_customers', { p_source: a.sourceId, p_target: a.targetId, p_reason: a.reason, p_client_key: a.clientKey })
+      if (error) throw new CustomerError(explain(error))
+    },
+    onSuccess: () => qc.invalidateQueries({ queryKey: CUSTOMERS_KEY }),
+  })
+}

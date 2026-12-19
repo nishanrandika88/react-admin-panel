@@ -366,3 +366,13 @@ See PLAN.md/SCHEMA.md. Greenfield repo; design proposed, nothing applied.
 
 - **Sidebar** is now grouped by job, in working order: Overview (Dashboard), Products (Products, Price list), Purchasing, Stock (Inventory), Production, Orders (Orders, Returns, COD cash, Customers), Settings (Reference data, Users, Settings). No screens were added, removed or renamed and no URLs changed. Admin-only links are hidden from staff, and a group with no visible link is not shown. The header breadcrumb now shows the current page's group.
 - **CI** (`.github/workflows/ci.yml`) runs on every pull request and on pushes to `main`: install, lint, typecheck, tests (this includes the database tests, which run in-process with PGlite), and build. It is read-only, uses no secrets, and never touches Supabase or Vercel. The real-stack end-to-end scripts need Docker and a local Supabase, so they are not run in CI. To make it a gate, enable branch protection on `main` and require the `checks` job (a GitHub setting, not something the repository can switch on by itself).
+
+## Customer merge
+
+- **Why.** The same person can become two customers (a new mobile number, a typo, a number written two ways). An admin merges the duplicate (the *source*) into the customer to keep. Customers are never deleted.
+- **What a merge does.** The source is deactivated and marked "merged into" the kept customer. Its mobile number becomes an *alias* of the kept customer, so a later order with that number finds the kept customer instead of creating another. The kept customer's blank email and address are filled from the source; nothing is overwritten. A permanent record keeps every detail the source had (including notes) and the reason.
+- **Orders are not rewritten.** Closed orders are read-only and keep their own name and phone as typed at the time. The kept customer's order list simply includes the orders of everyone merged into it. History is never changed.
+- **Guards.** A merged number cannot be added as a new customer or taken by another customer; a merged customer cannot be reactivated. Merging yourself, merging twice, merging into a deactivated or merged customer, or merging without a reason is refused. A double click merges once. Chains work (merging the kept customer onward carries its aliases).
+- **Finding duplicates.** The *Possible duplicates* tab lists active customers who share a name (ignoring case and spacing). Admins can also merge any customer from its row, choosing who to keep.
+- **Who.** Admins merge; staff can see the duplicates but not merge.
+- **Not done yet:** un-merge, matching on similar (not identical) names or addresses, merging more than two at once.
