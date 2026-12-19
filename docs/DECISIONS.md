@@ -415,3 +415,17 @@ See PLAN.md/SCHEMA.md. Greenfield repo; design proposed, nothing applied.
 - **Escape hatch.** "Show all options" lists everything again; an unpriced combination still works with a manual price and a reason, as before. A type with no prices at all offers everything and shows no note.
 - **Why.** The price list is already where a combination is declared as sold, so no separate "colours per type" list is needed (it would duplicate the price list and drift). Nothing in the database or the pricing rules changed; the server still prices and validates every order.
 - **Not covered:** the Inventory receipt picker and product-based (designed) order lines, which choose colour and size from their own lists.
+
+## Reference data: Fabric tab clearer
+
+- **Problem.** The sub-tabs were GSM, Materials, Fabrics, Fabric importers and Fabric composition: "Materials" and "Fabrics" sounded alike, composition was last although it needs both, the Fabrics help said "set its composition below" when it is a separate tab, and "GSM" was unexplained.
+- **Now (labels and order only):** **Fibres** → **Fabrics** → **Composition** → **GSM (weight)** → **Importers**. The flow is: add the fibres, add a fabric, say what the fabric is made of, then the weights and where it comes from. The composition editor says "Fibre 1 / Add fibre" instead of "Material".
+- **Unchanged:** table and column names, and the "Fabric" group name. The order form still says "Fabric importer".
+
+## Reference data: Printing, Packing, Courier and Suppliers wording
+
+- **Courier.** "Lanes" became **Shipping methods** (domestic, air) and "Delivery categories" became **Delivery areas** (Colombo 1-15, suburbs, outstation), because "lane" is jargon and "category" now means the garment category. The order form, courier rate table and messages use the same words. The list reads Courier partners, Shipping methods, Delivery areas, Courier rates, which is the order to fill them in.
+- **Suppliers.** The "Products" tick became **Blank garments**, so it no longer clashes with the Products page. The help says Inventory uses the ticks to suggest suppliers.
+- **Top tabs.** Suppliers moved to the end: Catalogue, Fabric, Printing, Packing, Courier, Suppliers. Packing and Suppliers hold one list each, so they show no sub-tabs.
+- **Printing and Packing.** Help text rewritten (where a print goes; shorter packing note). Order of Print types, Print sizes, Print locations was already right.
+- **Unchanged:** table and column names; the server's own error messages.

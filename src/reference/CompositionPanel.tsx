@@ -4,7 +4,7 @@ import { validateComposition } from './composition'
 import { InfoTip } from '../components/InfoTip'
 import { Plus, X } from 'lucide-react'
 
-/** Fabric composition: shown for everyone, editable by admins. Saved atomically; the percentages must total 100. */
+/** Composition (what each fabric is made of): shown for everyone, editable by admins. Saved atomically; the percentages must total 100. */
 export function CompositionPanel({ data, isAdmin }: { data: RefData; isAdmin: boolean }) {
   const fabrics = (data.tables.fabrics ?? []).filter((f) => !f.archived_at)
   const mats = data.tables.materials ?? []
@@ -32,7 +32,7 @@ export function CompositionPanel({ data, isAdmin }: { data: RefData; isAdmin: bo
 
   return (
     <section aria-labelledby="comp-title" className="stack">
-      <h2 id="comp-title">Fabric composition <InfoTip label="About fabric composition">What each fabric is made of. The percentages for a fabric must add up to exactly 100.</InfoTip></h2>
+      <h2 id="comp-title">Composition <InfoTip label="About composition">What each fabric is made of, from the fibres you added. The percentages for a fabric must add up to exactly 100.</InfoTip></h2>
       {fabrics.length === 0 && <div className="card state"><p className="muted">No fabrics yet.</p></div>}
       {fabrics.map((f) => (
         <div key={f.id} className="card">
@@ -43,7 +43,7 @@ export function CompositionPanel({ data, isAdmin }: { data: RefData; isAdmin: bo
               {lines.map((l, i) => (
                 <div key={i} className="inline-form">
                   <div className="field">
-                    <label htmlFor={`cm-${i}`}>Material {i + 1}</label>
+                    <label htmlFor={`cm-${i}`}>Fibre {i + 1}</label>
                     <select id={`cm-${i}`} value={l.material_id} onChange={(e) => setLines(lines.map((x, j) => (j === i ? { ...x, material_id: e.target.value } : x)))}>
                       <option value="">Choose…</option>
                       {mats.filter((x) => !x.archived_at && (x.id === l.material_id || !used.has(x.id))).map((x) => <option key={x.id} value={x.id}>{String(x.name)}</option>)}
@@ -58,7 +58,7 @@ export function CompositionPanel({ data, isAdmin }: { data: RefData; isAdmin: bo
               ))}
               <p role="status" className={check.ok ? undefined : 'field__error'}>{check.ok ? 'Adds up to 100%.' : check.error}</p>
               <div className="row-actions">
-                <button type="button" className="btn btn--add" onClick={() => setLines([...lines, { material_id: '', percent: '' }])}><Plus size={16} aria-hidden="true" />Add material</button>
+                <button type="button" className="btn btn--add" onClick={() => setLines([...lines, { material_id: '', percent: '' }])}><Plus size={16} aria-hidden="true" />Add fibre</button>
                 <button type="submit" className="btn btn--primary" disabled={m.isPending}>{m.isPending ? 'Saving…' : 'Save composition'}</button>
                 <button type="button" className="btn" onClick={() => setEditing(null)}>Cancel</button>
               </div>

@@ -61,7 +61,7 @@ export function courierCharge(rates: CourierRateRow[], q: CourierQuery): Courier
   if (!Number.isFinite(q.weightKg) || q.weightKg <= 0) return { status: 'invalid', message: 'Enter the parcel weight in kg (more than 0).' }
   const r = rates.find((x) => !x.archived_at && x.partner_id === q.partnerId && x.lane_id === q.laneId && x.category_id === q.categoryId)
   if (!r || r.first_kg_minor === null || r.additional_kg_minor === null) {
-    return { status: 'missing', message: 'No courier rate is set for this partner, lane and category. Enter a manual charge with a reason, or ask an admin to add the rate.' }
+    return { status: 'missing', message: 'No courier rate is set for this courier partner, shipping method and delivery area. Enter a manual charge with a reason, or ask an admin to add the rate.' }
   }
   const extra = extraKg(q.weightKg)
   return { status: 'ok', source: 'rate', extraKg: extra, chargeMinor: r.first_kg_minor + r.additional_kg_minor * extra }

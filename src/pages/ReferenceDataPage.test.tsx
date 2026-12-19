@@ -139,7 +139,7 @@ describe('ReferenceDataPage', () => {
     renderWithAuth(<ReferenceDataPage />, admin())
     await openAudiences()
     await tab('Fabric')
-    await userEvent.click(await screen.findByRole('button', { name: 'Fabric composition' }))
+    await userEvent.click(await screen.findByRole('button', { name: 'Composition' }))
     expect(screen.getByText('fibre one 65% · fibre two 35%')).toBeInTheDocument()
     await userEvent.click(screen.getByRole('button', { name: /Edit composition/ }))
     await userEvent.clear(screen.getByLabelText('Percent 1'))

@@ -410,11 +410,11 @@ export function OrderForm({ mode, defaults, tables, currency, marginPercent, tod
                 <option value="">Choose…</option>
                 {pick(tables, 'courier_partners', w.courier_partner_id ?? '').map((r) => <option key={r.id} value={r.id}>{name(r)}</option>)}
               </Select>
-              <Select label="Lane" error={errors.courier_lane_id?.message} {...register('courier_lane_id')}>
+              <Select label="Shipping method" error={errors.courier_lane_id?.message} {...register('courier_lane_id')}>
                 <option value="">Choose…</option>
                 {pick(tables, 'courier_lanes', w.courier_lane_id ?? '').map((r) => <option key={r.id} value={r.id}>{name(r)}</option>)}
               </Select>
-              <Select label="Delivery category" error={errors.courier_category_id?.message} {...register('courier_category_id')}>
+              <Select label="Delivery area" error={errors.courier_category_id?.message} {...register('courier_category_id')}>
                 <option value="">Choose…</option>
                 {pick(tables, 'courier_categories', w.courier_category_id ?? '').map((r) => <option key={r.id} value={r.id}>{name(r)}</option>)}
               </Select>

@@ -83,7 +83,7 @@ export function quoteCourier(c: CourierInput, t: Tables, digits: number, saved?:
     const r = courierCharge([], { partnerId: '', laneId: '', categoryId: '', weightKg: 1, override: { amountMinor: amt, reason: c.reason } })
     return r.status === 'ok' ? { status: 'ok', chargeMinor: r.chargeMinor, source: 'override' } : { status: 'invalid', message: r.message }
   }
-  if (!c.partner || !c.lane || !c.category || c.weight.trim() === '') return { status: 'incomplete', message: 'Choose the courier partner, lane and category and enter the parcel weight, or enter a manual charge with a reason.' }
+  if (!c.partner || !c.lane || !c.category || c.weight.trim() === '') return { status: 'incomplete', message: 'Choose the courier partner, shipping method and delivery area and enter the parcel weight, or enter a manual charge with a reason.' }
   const w = /^\d{1,3}(\.\d{1,3})?$/.test(c.weight.trim()) ? Number(c.weight) : NaN
   const r = courierCharge(live<CourierRateRow>(t.courier_rates), { partnerId: c.partner, laneId: c.lane, categoryId: c.category, weightKg: w })
   if (r.status !== 'ok') return { status: r.status, message: r.message }

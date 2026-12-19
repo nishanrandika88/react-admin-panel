@@ -8,7 +8,9 @@ import { MeasurementsGrid } from '../reference/MeasurementsGrid'
 import { ResourceEditor } from '../reference/ResourceEditor'
 import { InfoTip } from '../components/InfoTip'
 
-const EXTRA: Record<string, string> = { measurements: 'Measurements', composition: 'Fabric composition' }
+const EXTRA: Record<string, string> = { measurements: 'Measurements', composition: 'Composition' }
+/** an extra screen sits right after the list it belongs to */
+const AFTER: Record<string, string> = { composition: 'fabrics', measurements: 'measurement_types' }
 
 export function ReferenceDataPage() {
   const q = useReference()
@@ -18,9 +20,8 @@ export function ReferenceDataPage() {
   const tabs = [...GROUPS]
   const inGroup = TABLES.filter((t) => t.group === group)
   const activeId = inGroup.some((t) => t.id === tableId) || tableId in EXTRA ? tableId : inGroup[0]?.id ?? ''
-  const subtabs = [...inGroup.map((t) => ({ id: t.id, label: t.title })),
-    ...(group === 'Fabric' ? [{ id: 'composition', label: EXTRA.composition! }] : []),
-    ...(group === 'Catalogue' ? [{ id: 'measurements', label: EXTRA.measurements! }] : [])]
+  const subtabs = inGroup.flatMap((t) => [{ id: t.id, label: t.title },
+    ...Object.entries(AFTER).filter(([, after]) => after === t.id).map(([id]) => ({ id, label: EXTRA[id]! }))])
 
   return (
     <>

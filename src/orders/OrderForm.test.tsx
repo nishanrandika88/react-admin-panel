@@ -24,8 +24,8 @@ async function fillOrder() {
 }
 async function fillCourier(weight = '1.5') {
   await userEvent.selectOptions(screen.getByLabelText('Courier partner'), 'cp1')
-  await userEvent.selectOptions(screen.getByLabelText('Lane'), 'cl1')
-  await userEvent.selectOptions(screen.getByLabelText('Delivery category'), 'cc1')
+  await userEvent.selectOptions(screen.getByLabelText('Shipping method'), 'cl1')
+  await userEvent.selectOptions(screen.getByLabelText('Delivery area'), 'cc1')
   await userEvent.type(screen.getByLabelText('Parcel weight (kg)'), weight)
 }
 async function fillItem(n: number, size = 'z1') {
@@ -140,8 +140,8 @@ describe('OrderForm', () => {
   it('courier: a missing rate is explained, and a manual charge needs a reason', async () => {
     setup()
     await fillCourier('2')
-    await userEvent.selectOptions(screen.getByLabelText('Delivery category'), '')
-    expect(screen.getByText(/Choose the courier partner, lane and category/)).toBeInTheDocument()
+    await userEvent.selectOptions(screen.getByLabelText('Delivery area'), '')
+    expect(screen.getByText(/Choose the courier partner, shipping method and delivery area/)).toBeInTheDocument()
     await userEvent.type(screen.getByLabelText(/Manual courier charge/), '350')
     expect(screen.getByLabelText('Reason for the manual courier charge')).toBeInTheDocument()
     await userEvent.type(screen.getByLabelText('Reason for the manual courier charge'), 'Hand delivery')
