@@ -384,3 +384,10 @@ See PLAN.md/SCHEMA.md. Greenfield repo; design proposed, nothing applied.
 - **Deleting goes through the Storage API**, not SQL: deleting `storage.objects` rows in SQL would leave the real file behind. The app first asks the server to re-check the chosen files (so one attached in the meantime is skipped), then removes only those. At most 500 at a time.
 - **Where.** Settings, admin only, a manual "Look for unused files" button (no automatic scan, no scheduled deletion).
 - **Not done yet:** a scheduled sweep, file sizes in the list, previewing a file before removing it.
+
+## Price history
+
+- **What.** A *History* tab on the Price list (admins only) shows who changed which t-shirt, print or packing price, when, and from what to what. It reads the existing audit log, so there is **no migration** and nothing new to deploy on the database.
+- **Orders are unaffected.** Saved orders keep the price they were made at; the history only explains how the price list changed over time.
+- **Limits.** Last 200 changes. Renaming a packing item is not shown (the price did not change). There is no required "reason" field yet.
+- **Not done (needs a decision from the owner):** separate price lists per sales channel or per date range, and a required reason on each price change. These change how orders are priced, so they were left out rather than guessed.

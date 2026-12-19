@@ -127,4 +127,13 @@ describe('PriceListPage', () => {
     ]))
     void within
   })
+
+  it('shows the History tab to admins only', async () => {
+    const a = renderWithAuth(<PriceListPage />, admin())
+    expect(await screen.findByRole('button', { name: 'History' })).toBeInTheDocument()
+    a.unmount()
+    renderWithAuth(<PriceListPage />, staff())
+    await screen.findByRole('button', { name: 'Prints' })
+    expect(screen.queryByRole('button', { name: 'History' })).toBeNull()
+  })
 })

@@ -1,6 +1,7 @@
 import { useState } from 'react'
 import { useIsAdmin } from '../catalog/api'
 import { ErrorState, LoadingState } from '../components/StateViews'
+import { PriceHistory } from '../prices/PriceHistory'
 import { PriceSheet, type Change } from '../prices/PriceSheet'
 import { useRefMutation, useReference, type RefData, type RefOp, type Row } from '../reference/api'
 import { variantLabel } from '../reference/config'
@@ -114,7 +115,7 @@ function toMinor(v: string, digits: number): number {
   return Number(w + f.padEnd(digits, '0').slice(0, digits)) || 0
 }
 
-const TABS = ['T-shirts', 'Prints', 'Packing'] as const
+const TABS = ['T-shirts', 'Prints', 'Packing', 'History'] as const
 export function PriceListPage() {
   const q = useReference()
   const isAdmin = useIsAdmin()
@@ -127,10 +128,11 @@ export function PriceListPage() {
         : (
           <>
             <nav aria-label="Price lists"><ul className="tabs">
-              {TABS.map((x) => <li key={x}><button type="button" className="btn" aria-pressed={tab === x} onClick={() => setTab(x)}>{x}</button></li>)}
+              {TABS.filter((x) => x !== 'History' || isAdmin).map((x) => <li key={x}><button type="button" className="btn" aria-pressed={tab === x} onClick={() => setTab(x)}>{x}</button></li>)}
             </ul></nav>
             {tab === 'T-shirts' && <TshirtPrices data={q.data} isAdmin={isAdmin} />}
             {tab === 'Prints' && <PrintPrices data={q.data} isAdmin={isAdmin} />}
+            {tab === 'History' && isAdmin && <PriceHistory data={q.data} />}
             {tab === 'Packing' && <PackingPrices data={q.data} isAdmin={isAdmin} />}
           </>
         )}
