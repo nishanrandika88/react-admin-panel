@@ -350,3 +350,14 @@ See PLAN.md/SCHEMA.md. Greenfield repo; design proposed, nothing applied.
 - **Scrap** records the decision only. The garment was already counted as used when the order was placed, so stock does not change.
 - **Refunds** are admin-only, immutable and idempotent. They need a bank reference, cannot exceed the order total across all refunds, and are refused when no money has been received yet. A refund does not change the order's payment status; it is a separate record.
 - **Not done yet:** automatic refund suggestions, partial-quantity lines (each item is one piece), return shipping costs, restocking printed pieces as finished goods, COD remittance adjustments for returned orders.
+
+## Upgrade 5: production (press queue, QC, rework, scrap)
+
+- **Opt-in.** An administrator turns "production tracking" on (Production page). While it is off nothing changes: items are ticked Done by hand and stock is consumed as before. Turning it on only affects orders moved to In progress afterwards; orders already In progress keep the old way. Nothing is migrated or deleted.
+- **Queue.** Moving an order to In progress queues one job per open item (items added later are queued too). Staff and admins run the queue.
+- **Press consumes stock.** Starting a piece records the operator and consumes that item's garment, transfer and packing from stock (product-based lines). Before this, those reservations were only consumed at dispatch. Per-order inputs (e.g. the courier bag) and legacy lines still consume as before. Editing an order never reserves the same materials twice.
+- **QC.** After pressing, QC passes the piece (the item becomes Done by itself), sends it to rework (press again, **no new materials**), or scraps it. Rework and scrap need a note. A passed piece can be sent back before the order is Ready.
+- **Scrap.** The materials already used are lost. A replacement attempt is queued and its materials are reserved again, so availability drops; shortages are allowed and warned about, as everywhere else.
+- **One source of truth.** An item with a live job cannot be ticked Done or reopened by hand (the server refuses, with a clear message). Cancelling the item cancels its job.
+- **History.** Every step is stored append-only (who, when, which operator, note).
+- **Not done yet:** timing and throughput reports, operator performance, per-station capacity, splitting one item across several presses, and tracking printed-piece stock (finished goods).

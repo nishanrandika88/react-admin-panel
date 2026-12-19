@@ -9,6 +9,7 @@ import { formatMinor } from '../lib/money'
 import { useDisplayPrefs } from '../settings/api'
 import { todayIn, useOrder, useOrderAction, useOrderHistory, useShopSettings, type OrderPatch } from '../orders/api'
 import { TracksPanel } from '../orders/TracksPanel'
+import { JOB_STATUS_LABEL, useProduction } from '../production/api'
 import { useReturns } from '../returns/api'
 import { ReturnCard } from '../returns/ReturnCard'
 import { StartReturn, takenItems } from '../returns/StartReturn'
@@ -29,6 +30,7 @@ export function OrderDetailPage() {
   const history = useOrderHistory(id, isAdmin)
   const action = useOrderAction(id ?? '')
   const returns = useReturns()
+  const production = useProduction()
   const [error, setError] = useState<string | null>(null)
   const [cancelling, setCancelling] = useState(false)
   const [reason, setReason] = useState('')
@@ -56,6 +58,7 @@ export function OrderDetailPage() {
     : <>{colorName(it.color_id)} · {nameOf('sizes', it.size_id, 'label')} · {nameOf('gsm_options', it.gsm_id, 'label')} GSM · {nameOf('fabrics', it.fabric_id)}</>
   const printLine = (it: (typeof items)[number]) => it.style_id ? null
     : <div className="muted">Print: {nameOf('print_types', it.print_type_id)}{it.print_size_id ? ` · ${nameOf('print_sizes', it.print_size_id)}` : ''}{it.print_location_id ? ` · ${nameOf('print_locations', it.print_location_id)}` : ''}</div>
+  const jobOf = (itemId: string) => production.data?.jobs.find((j) => j.order_item_id === itemId)
   const returnsOf = (returns.data?.returns ?? []).filter((r) => r.order_id === o.id)
   const activeCount = items.filter((i) => i.status !== 'cancelled').length
   const finished = isFinished(o.status)
@@ -118,7 +121,8 @@ export function OrderDetailPage() {
             <tbody>
               {items.map((it) => {
                 const toggle = it.status === 'done' ? 'todo' : 'done'
-                const blockToggle = it.status === 'cancelled' ? 'x' : itemChangeBlocker(o.status, it, toggle, activeCount)
+                const job = jobOf(it.id)
+                const blockToggle = it.status === 'cancelled' ? 'x' : job ? 'Tracked in Production' : itemChangeBlocker(o.status, it, toggle, activeCount)
                 const blockCancel = it.status === 'cancelled' ? 'x' : itemChangeBlocker(o.status, it, 'cancelled', activeCount)
                 return (
                   <tr key={it.id} className={it.status === 'cancelled' ? 'row--cancelled' : undefined}>
@@ -126,7 +130,7 @@ export function OrderDetailPage() {
                     <td data-label="Product">{productLine(it)}</td>
                     <td data-label="Colour / size">{detailLine(it)}{printLine(it)}</td>
                     <td data-label="Design">{DESIGN_SOURCE_LABEL[it.design_source]}{it.design_id ? ` · ID ${it.design_id}` : ''}{it.design_option ? <div className="muted">{it.design_option}</div> : null}</td>
-                    <td data-label="Status"><span className={`badge badge--item-${it.status}`}>{ITEM_STATUS_LABEL[it.status]}</span></td>
+                    <td data-label="Status"><span className={`badge badge--item-${it.status}`}>{ITEM_STATUS_LABEL[it.status]}</span>{job && <div className="muted">{JOB_STATUS_LABEL[job.status]}</div>}</td>
                     <td data-label="Price" className="num">{money(it.price_minor)}
                       {it.style_id ? null : (
                         <div className="muted">

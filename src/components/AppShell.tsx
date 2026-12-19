@@ -1,4 +1,4 @@
-import { Banknote, Undo2, Boxes, Truck, ClipboardList, Contact, Shirt, Database, LayoutDashboard, LogOut, Menu, PanelLeft, Settings, Tag, Users, type LucideIcon } from 'lucide-react'
+import { Factory, Banknote, Undo2, Boxes, Truck, ClipboardList, Contact, Shirt, Database, LayoutDashboard, LogOut, Menu, PanelLeft, Settings, Tag, Users, type LucideIcon } from 'lucide-react'
 import { Fragment, useEffect, useRef, useState } from 'react'
 import { NavLink, Outlet, useLocation } from 'react-router-dom'
 import { useAuth } from '../auth/AuthContext'
@@ -6,7 +6,7 @@ import { NAV_ITEMS, type NavItem } from '../nav'
 import { logoUrl, useBranding } from '../settings/api'
 
 const ICONS: Record<NavItem['icon'], LucideIcon> = {
-  dashboard: LayoutDashboard, products: Shirt, customers: Contact, orders: ClipboardList, inventory: Boxes, purchasing: Truck, cod: Banknote, returns: Undo2, prices: Tag, reference: Database, users: Users, settings: Settings,
+  dashboard: LayoutDashboard, products: Shirt, customers: Contact, orders: ClipboardList, inventory: Boxes, purchasing: Truck, cod: Banknote, returns: Undo2, production: Factory, prices: Tag, reference: Database, users: Users, settings: Settings,
 }
 
 function initials(name: string): string {
