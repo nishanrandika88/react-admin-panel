@@ -23,7 +23,7 @@ vi.mock('../lib/supabase', () => ({
         : table === 'stock_alerts' ? { data: db.alerts, error: null }
         : table === 'packing_items' ? { data: [{ id: 'k1', name: 'Bag', archived_at: null }, { id: 'k2', name: 'Tag', archived_at: null }], error: null }
         : { data: [], error: null }
-      const q: Record<string, unknown> = { order: () => q, limit: () => q, single: async () => ({ data: { currency_code: 'LKR', currency_minor_digits: 2, margin_percent: '30.00', timezone: 'Asia/Colombo', date_format: 'dmy', business_name: 'Shop', logo_path: null }, error: null }), then: (f: (v: unknown) => unknown) => Promise.resolve(rows()).then(f) }
+      const q: Record<string, unknown> = { eq: () => q, order: () => q, limit: () => q, single: async () => ({ data: { currency_code: 'LKR', currency_minor_digits: 2, margin_percent: '30.00', timezone: 'Asia/Colombo', date_format: 'dmy', business_name: 'Shop', logo_path: null }, error: null }), then: (f: (v: unknown) => unknown) => Promise.resolve(rows()).then(f) }
       return { select: () => q }
     },
   }),

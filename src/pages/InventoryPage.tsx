@@ -3,13 +3,14 @@ import { useSearchParams } from 'react-router-dom'
 import { useIsAdmin } from '../catalog/api'
 import { EmptyState, ErrorState, LoadingState } from '../components/StateViews'
 import { useStock, useStockMutation } from '../inventory/api'
-import { AvailabilityPanel } from '../inventory/AvailabilityPanel'
+import { AvailabilityPanel, describeAvailability } from '../inventory/AvailabilityPanel'
+import { useCatalog, type Availability } from '../products/api'
 import { StockItemPicker } from '../inventory/StockItemPicker'
 import { blankKey, describeKey, keyColumns, keyComplete, keyFromRow, KIND_LABEL, lowStockRows, stockRows, type Kind, type StockKey } from '../inventory/stock'
 import { formatMinor } from '../lib/money'
 import { todayIn, useShopSettings } from '../orders/api'
 import { parseMoney } from '../orders/totals'
-import { useReference, type RefData } from '../reference/api'
+import { useReference, type RefData, type Row } from '../reference/api'
 import { InfoTip } from '../components/InfoTip'
 import { PackagePlus, SlidersHorizontal } from 'lucide-react'
 import { TableCard } from '../components/TableCard'
@@ -120,6 +121,7 @@ function AlertCell({ stockKeyText, current, isAdmin }: { stockKeyText: string; c
 export function InventoryPage() {
   const ref = useReference()
   const stock = useStock()
+  const cat = useCatalog()
   const settings = useShopSettings()
   const isAdmin = useIsAdmin()
   const [tab, setTab] = useState<Tab>('levels')
@@ -142,12 +144,19 @@ export function InventoryPage() {
   const tabs: Tab[] = isAdmin ? ['levels', 'availability', 'receive', 'adjust', 'history'] : ['levels', 'availability', 'receive', 'history']
   const go = (to: Tab, k: StockKey) => { setPrefill(k); setFormKey((n) => n + 1); setTab(to) }
 
+  const designName = (id: string) => cat.data?.designs.find((d) => d.id === id)?.name ?? '?'
+  const tz = settings.data.timezone
+  // deliveries and adjustments, plus every time a dispatched order used stock, newest first
+  const history = [
+    ...stock.data.movements.map((m) => ({ id: `m${String(m.id)}`, at: String(m.created_at ?? m.moved_on), m, u: null as Row | null })),
+    ...stock.data.usage.map((u) => ({ id: `u${String(u.id)}`, at: String(u.resolved_at), m: null as Row | null, u })),
+  ].sort((a, b) => b.at.localeCompare(a.at)).slice(0, 200)
   const allRows = stockRows(stock.data.levels, stock.data.alerts, kind, t)
   const rows = lowOnly ? lowStockRows(allRows) : allRows
 
   return (
     <>
-      <div className="page-head"><h1>Inventory <InfoTip label="About inventory">Stock on hand = what you received + adjustments − what orders use. Orders take garments, prints and packing out of stock automatically; cancelling an order puts them back.</InfoTip></h1></div>
+      <div className="page-head"><h1>Inventory <InfoTip label="About inventory">Stock on hand = what you received + adjustments − what orders use. An order sets stock aside (Reserved) when it is created and uses it up when it is dispatched; cancelling puts it back. Extra packing on an order comes off straight away. History lists each use.</InfoTip></h1></div>
       <nav aria-label="Inventory sections"><ul className="tabs">
         {tabs.map((x) => <li key={x}><button type="button" className="btn" aria-pressed={tab === x} onClick={() => go(x, blankKey(kind))}>{TAB_LABEL[x]}</button></li>)}
       </ul></nav>
@@ -163,7 +172,7 @@ export function InventoryPage() {
             <TableCard subtitle={`${rows.length} ${rows.length === 1 ? 'line' : 'lines'}`}>
               <table className="cards-on-phone">
                 <caption className="sr-only">{KIND_LABEL[kind]} stock</caption>
-                <thead><tr><th scope="col">Item</th><th scope="col" className="num">Received</th><th scope="col" className="num">Adjusted</th><th scope="col" className="num">Used by orders</th><th scope="col" className="num">On hand</th><th scope="col">Alert at or below</th><th scope="col"><span className="sr-only">Actions</span></th></tr></thead>
+                <thead><tr><th scope="col">Item</th><th scope="col" className="num">Received</th><th scope="col" className="num">Adjusted</th><th scope="col" className="num">Used by orders</th><th scope="col" className="num">Reserved</th><th scope="col" className="num">On hand</th><th scope="col">Alert at or below</th><th scope="col"><span className="sr-only">Actions</span></th></tr></thead>
                 <tbody>
                   {rows.map(({ r, key, label, onHand, alertAt, level: lv }) => {
                     return (
@@ -172,6 +181,7 @@ export function InventoryPage() {
                         <td data-label="Received" className="num">{Number(r.received)}</td>
                         <td data-label="Adjusted" className="num">{Number(r.adjusted)}</td>
                         <td data-label="Used by orders" className="num">{Number(r.used)}</td>
+                        <td data-label="Reserved" className="num">{Number(r.reserved ?? 0)}</td>
                         <td data-label="On hand" className="num"><strong>{onHand}</strong> {lv === 'short' && <span className="badge badge--danger">Short</span>}{lv === 'low' && <span className="badge badge--warn">Low</span>}</td>
                         <td data-label="Alert"><AlertCell stockKeyText={String(r.stock_key)} current={alertAt} isAdmin={isAdmin} /></td>
                         <td data-label="Actions"><span className="row-actions">
@@ -196,14 +206,14 @@ export function InventoryPage() {
       {tab === 'history' && (
         <section className="stack" aria-labelledby="hi-title">
           <h2 id="hi-title">History</h2>
-          {stock.data.movements.length === 0 ? <EmptyState title="Nothing recorded yet" /> : (
-            <TableCard subtitle={`${stock.data.movements.length} movements`}>
+          {history.length === 0 ? <EmptyState title="Nothing recorded yet" /> : (
+            <TableCard subtitle={`${history.length} entries`}>
               <table className="cards-on-phone">
-                <caption className="sr-only">Stock movements, newest first</caption>
+                <caption className="sr-only">Stock deliveries, adjustments and use by orders, newest first</caption>
                 <thead><tr><th scope="col">Date</th><th scope="col">Type</th><th scope="col">Item</th><th scope="col" className="num">Qty</th><th scope="col">Supplier</th><th scope="col" className="num">Cost per unit</th><th scope="col">Reason / note</th></tr></thead>
                 <tbody>
-                  {stock.data.movements.map((m) => (
-                    <tr key={String(m.id)}>
+                  {history.map(({ id, m, u }) => m ? (
+                    <tr key={id}>
                       <td data-label="Date">{String(m.moved_on)}</td>
                       <td data-label="Type">{m.movement_type === 'receipt' ? 'Received' : 'Adjustment'}</td>
                       <td data-label="Item">{describeKey(keyFromRow(m), t)}</td>
@@ -212,12 +222,22 @@ export function InventoryPage() {
                       <td data-label="Cost per unit" className="num">{m.unit_cost_minor === null ? '—' : money(Number(m.unit_cost_minor))}</td>
                       <td data-label="Reason / note">{[m.reason, m.note].filter(Boolean).join(' · ') || '—'}</td>
                     </tr>
+                  ) : u && (
+                    <tr key={id}>
+                      <td data-label="Date">{todayIn(tz, new Date(String(u.resolved_at)))}</td>
+                      <td data-label="Type">Used by order</td>
+                      <td data-label="Item">{describeAvailability({ stock_key: String(u.stock_key), kind: String(u.kind) } as Availability, t, designName)}</td>
+                      <td data-label="Qty" className="num">−{String(u.quantity)}</td>
+                      <td data-label="Supplier">—</td>
+                      <td data-label="Cost per unit" className="num">—</td>
+                      <td data-label="Reason / note">{(u.orders as { display_id?: string } | null)?.display_id ?? 'An order'} was dispatched</td>
+                    </tr>
                   ))}
                 </tbody>
               </table>
             </TableCard>
           )}
-          {stock.data.movements.length >= 200 && <p className="muted">Showing the latest 200 movements.</p>}
+          {history.length >= 200 && <p className="muted">Showing the latest 200 entries.</p>}
         </section>
       )}
     </>

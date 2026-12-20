@@ -13,7 +13,7 @@ const db = vi.hoisted(() => ({
 vi.mock('../lib/supabase', () => ({
   getSupabase: () => ({
     from: (table: string) => {
-      const q = { order: () => q, limit: () => q, single: async () => ({ data: { currency_code: 'LKR', currency_minor_digits: 2, margin_percent: '30', timezone: 'Asia/Colombo' }, error: null }),
+      const q = { eq: () => q, order: () => q, limit: () => q, single: async () => ({ data: { currency_code: 'LKR', currency_minor_digits: 2, margin_percent: '30', timezone: 'Asia/Colombo' }, error: null }),
         then: (f: (v: unknown) => unknown) => Promise.resolve({ data: db.data[table] ?? [], error: null }).then(f) }
       return {
         select: () => q,
@@ -37,6 +37,8 @@ beforeEach(() => {
       { stock_key: 'packing::::::::k1', kind: 'packing', packing_item_id: 'k1', received: '10', adjusted: '5', used: '12', on_hand: '3' },
       { stock_key: 'blank:v1:c1:g1:f1:z1:::', kind: 'blank', product_id: 'p1', variant_id: 'v1', color_id: 'c1', gsm_id: 'g1', fabric_id: 'f1', size_id: 'z1', received: '2', adjusted: '0', used: '3', on_hand: '-1' },
     ],
+    stock_availability: [{ stock_key: 'packing::::::::k1', on_hand: '3', reserved: '2' }],
+    stock_reservations: [{ id: 'r1', kind: 'packing', stock_key: 'packing::::::::k1', quantity: 2, resolved_at: '2026-12-12T09:00:00Z', orders: { display_id: 'ORD-000007' } }],
     stock_alerts: [{ stock_key: 'packing::::::::k1', min_qty: 5 }],
     stock_movements: [{ id: 'm1', kind: 'packing', movement_type: 'receipt', moved_on: '2026-12-10', quantity: '10', supplier_id: 's1', unit_cost_minor: '150', reason: null, note: 'First box', packing_item_id: 'k1' }],
   }
@@ -168,5 +170,25 @@ describe('InventoryPage', () => {
     expect(row).toHaveTextContent('Supplier A')
     expect(row).toHaveTextContent('LKR 1.50')
     expect(row).toHaveTextContent('First box')
+  })
+
+  it('stock taken by a product order counts: on hand, used and reserved follow the availability view, not just the older order lines', async () => {
+    db.data.stock_availability = [{ stock_key: 'packing::::::::k1', on_hand: '1', reserved: '2' }]     // an order dispatched 2 more than stock_levels knows about
+    renderWithAuth(<InventoryPage />, staff())
+    const bag = (await screen.findByRole('rowheader', { name: 'Bag' })).closest('tr')!
+    expect(within(bag).getByText('1').closest('td')).toHaveTextContent('Low')               // on hand 1
+    expect(bag.querySelector('td[data-label="Used by orders"]')).toHaveTextContent('14')       // 10 received + 5 adjusted - 1 on hand
+    expect(bag.querySelector('td[data-label="Reserved"]')).toHaveTextContent('2')
+  })
+
+  it('history also lists each time a dispatched order used stock, with the order number', async () => {
+    renderWithAuth(<InventoryPage />, staff())
+    await screen.findByRole('rowheader', { name: 'Bag' })
+    await tab('History')
+    const row = (await screen.findByText('Used by order')).closest('tr')!
+    expect(row).toHaveTextContent('Bag')
+    expect(row).toHaveTextContent('−2')
+    expect(row).toHaveTextContent('ORD-000007 was dispatched')
+    expect(row).toHaveTextContent('2026-12-12')
   })
 })

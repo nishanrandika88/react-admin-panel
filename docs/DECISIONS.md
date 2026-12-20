@@ -429,3 +429,9 @@ See PLAN.md/SCHEMA.md. Greenfield repo; design proposed, nothing applied.
 - **Top tabs.** Suppliers moved to the end: Catalogue, Fabric, Printing, Packing, Courier, Suppliers. Packing and Suppliers hold one list each, so they show no sub-tabs.
 - **Printing and Packing.** Help text rewritten (where a print goes; shorter packing note). Order of Print types, Print sizes, Print locations was already right.
 - **Unchanged:** table and column names; the server's own error messages.
+
+## Inventory shows product-order stock use
+
+- **Problem.** The Stock levels tab read the older `stock_levels` view, which only counts older custom-garment order lines. Product orders are counted through reservations (reserved when the order is created, used when it is dispatched), so Stock levels showed old numbers (Black M 20 after an order took one) and History listed only deliveries and adjustments. The dashboard's low-stock list and the order form's in-stock hint use the same data and were wrong the same way.
+- **Now.** On hand, Used by orders and a new Reserved column come from the availability view, which already accounts for reservations. History also lists every use of stock by a dispatched order ("Used by order", the order number, the quantity).
+- **Not changed.** No database change, and Availability still has the print-transfer lines and the form to receive transfers. Extra packing still comes off stock when the order is created; shirts, transfers and per-item packing come off at dispatch.

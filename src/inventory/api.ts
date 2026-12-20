@@ -3,7 +3,8 @@ import { getSupabase } from '../lib/supabase'
 import { explainRefError, REF_KEY, RefError, type Row } from '../reference/api'
 
 export const STOCK_KEY = ['stock'] as const
-export interface StockData { levels: Row[]; alerts: Map<string, number>; movements: Row[] }
+/** usage = stock taken by dispatched product orders (a consumed reservation), newest first */
+export interface StockData { levels: Row[]; alerts: Map<string, number>; movements: Row[]; usage: Row[] }
 
 const NUM_LEVEL = ['received', 'adjusted', 'used', 'on_hand']
 
@@ -11,15 +12,27 @@ export const useStock = () => useQuery({
   queryKey: STOCK_KEY,
   queryFn: async (): Promise<StockData> => {
     const db = getSupabase()
-    const [l, a, m] = await Promise.all([
+    const [l, a, m, av, u] = await Promise.all([
       db.from('stock_levels').select('*'),
       db.from('stock_alerts').select('stock_key,min_qty'),
       db.from('stock_movements').select('*').order('created_at', { ascending: false }).limit(200),
+      db.from('stock_availability').select('stock_key,on_hand,reserved'),
+      db.from('stock_reservations').select('id,kind,stock_key,quantity,resolved_at,orders(display_id)').eq('status', 'consumed').order('resolved_at', { ascending: false }).limit(200),
     ])
-    if (l.error || a.error || m.error) throw new Error('Could not load stock. Check your connection and try again.')
-    const levels = ((l.data ?? []) as Row[]).map((r) => { const o: Row = { ...r }; for (const k of NUM_LEVEL) o[k] = Number(o[k]); return o })
+    if (l.error || a.error || m.error || av.error || u.error) throw new Error('Could not load stock. Check your connection and try again.')
+    // stock_levels only counts the older custom-garment lines. Product orders are counted through reservations, which the
+    // availability view already takes into account, so on hand, used and reserved come from there when it has the line.
+    const avail = new Map(((av.data ?? []) as unknown as Row[]).map((r) => [String(r.stock_key), r]))
+    const levels = ((l.data ?? []) as Row[]).map((r) => {
+      const o: Row = { ...r }; for (const k of NUM_LEVEL) o[k] = Number(o[k])
+      const x = avail.get(String(r.stock_key))
+      o.reserved = x ? Number(x.reserved) : 0
+      if (x) { o.on_hand = Number(x.on_hand); o.used = Number(o.received) + Number(o.adjusted) - Number(o.on_hand) }
+      return o
+    })
     const movements = ((m.data ?? []) as Row[]).map((r) => ({ ...r, quantity: Number(r.quantity), unit_cost_minor: r.unit_cost_minor === null || r.unit_cost_minor === undefined ? null : Number(r.unit_cost_minor) }))
-    return { levels, alerts: new Map(((a.data ?? []) as { stock_key: string; min_qty: number }[]).map((x) => [x.stock_key, Number(x.min_qty)])), movements }
+    const usage = ((u.data ?? []) as Row[]).map((r) => ({ ...r, quantity: Number(r.quantity) }))
+    return { levels, alerts: new Map(((a.data ?? []) as { stock_key: string; min_qty: number }[]).map((x) => [x.stock_key, Number(x.min_qty)])), movements, usage }
   },
 })
 
