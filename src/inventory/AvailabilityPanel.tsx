@@ -21,7 +21,7 @@ export function describeAvailability(a: Availability, t: Record<string, Row[]>, 
   return describeKey(key, t)
 }
 
-function ReceiveTransfers({ today, tables }: { today: string; tables: Record<string, Row[]> }) {
+export function ReceiveTransfers({ today, tables }: { today: string; tables: Record<string, Row[]> }) {
   const cat = useCatalog()
   const write = useTransferMovement()
   const [design, setDesign] = useState(''), [size, setSize] = useState(''), [qty, setQty] = useState(''), [date, setDate] = useState(today)
@@ -56,7 +56,7 @@ function ReceiveTransfers({ today, tables }: { today: string; tables: Record<str
 }
 
 /** On hand, reserved, available, inbound and on hold in one place. Short = more reserved than you have. */
-export function AvailabilityPanel({ tables, today }: { tables: Record<string, Row[]>; today: string }) {
+export function AvailabilityPanel({ tables }: { tables: Record<string, Row[]> }) {
   const q = useAvailability()
   const cat = useCatalog()
   const [filter, setFilter] = useState<'all' | 'blank' | 'transfer' | 'finished' | 'packing'>('all')
@@ -92,7 +92,6 @@ export function AvailabilityPanel({ tables, today }: { tables: Record<string, Ro
             </table>
           </TableCard>
         )}
-      <ReceiveTransfers today={today} tables={tables} />
     </section>
   )
 }

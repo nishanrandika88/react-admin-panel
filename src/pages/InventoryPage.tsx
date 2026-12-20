@@ -3,7 +3,7 @@ import { useSearchParams } from 'react-router-dom'
 import { useIsAdmin } from '../catalog/api'
 import { EmptyState, ErrorState, LoadingState } from '../components/StateViews'
 import { useStock, useStockMutation } from '../inventory/api'
-import { AvailabilityPanel, describeAvailability } from '../inventory/AvailabilityPanel'
+import { AvailabilityPanel, ReceiveTransfers, describeAvailability } from '../inventory/AvailabilityPanel'
 import { useCatalog, type Availability } from '../products/api'
 import { StockItemPicker } from '../inventory/StockItemPicker'
 import { blankKey, describeKey, keyColumns, keyComplete, keyFromRow, KIND_LABEL, lowStockRows, stockRows, type Kind, type StockKey } from '../inventory/stock'
@@ -172,7 +172,7 @@ export function InventoryPage() {
             <li><button type="button" className="btn" aria-pressed={showTransfers} onClick={() => setShowTransfers(true)}>Prints (by artwork)</button></li>
           </ul></nav>
           {showTransfers && (
-            transferRows.length === 0 ? <EmptyState title="No prints in stock yet">Prints are counted per artwork and print size. Add them on the Availability tab ("Receive prints") or receive them on a purchase order.</EmptyState> : (
+            transferRows.length === 0 ? <EmptyState title="No prints in stock yet">Prints are counted per artwork and print size. Add them below or receive them on a purchase order.</EmptyState> : (
               <TableCard subtitle={`${transferRows.length} ${transferRows.length === 1 ? 'line' : 'lines'}`}>
                 <table className="cards-on-phone">
                   <caption className="sr-only">Prints by artwork and size</caption>
@@ -185,10 +185,10 @@ export function InventoryPage() {
                       <td data-label="Available" className="num">{x.onHand - x.reserved} {x.onHand - x.reserved < 0 && <span className="badge badge--danger">Short</span>}</td>
                     </tr>))}</tbody>
                 </table>
-                <p className="muted">To add prints, use "Receive prints" on the Availability tab.</p>
               </TableCard>
             )
           )}
+          {showTransfers && <ReceiveTransfers today={today} tables={t} />}
           {!showTransfers && lowOnly && <p className="notice" role="status">Showing only lines that are short or at/below their alert. <button type="button" className="btn btn--small" onClick={showAll}>Show all lines</button></p>}
           {showTransfers ? null : lowOnly && rows.length === 0 ? <EmptyState title={`No low ${KIND_LABEL[kind].toLowerCase()}`}>Nothing is short or at its alert level.</EmptyState> : rows.length === 0 ? <EmptyState title={`No ${KIND_LABEL[kind].toLowerCase()} in stock yet`}>Use Receive stock when {kind === 'blank' ? 'garments' : 'packing items'} arrive.</EmptyState> : (
             <TableCard subtitle={`${rows.length} ${rows.length === 1 ? 'line' : 'lines'}`}>
@@ -220,7 +220,7 @@ export function InventoryPage() {
         </section>
       )}
 
-      {tab === 'availability' && <AvailabilityPanel tables={t} today={today} />}
+      {tab === 'availability' && <AvailabilityPanel tables={t} />}
 
       {tab === 'receive' && <MoveForm key={`r${formKey}`} type="receipt" data={data} today={today} initial={prefill} />}
       {tab === 'adjust' && isAdmin && <MoveForm key={`a${formKey}`} type="adjustment" data={data} today={today} initial={prefill} />}
