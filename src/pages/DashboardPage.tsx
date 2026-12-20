@@ -1,4 +1,4 @@
-import { ArrowUpRight, CircleCheck, CircleX, Inbox, Package, PackageCheck, Plus, Printer, Shirt, Timer, Truck, Warehouse, type LucideIcon } from 'lucide-react'
+import { ArrowUpRight, CircleCheck, CircleX, Inbox, Package, PackageCheck, Plus, Shirt, Timer, Truck, Warehouse, type LucideIcon } from 'lucide-react'
 import type { CSSProperties, ReactNode } from 'react'
 import { Link } from 'react-router-dom'
 import { InfoTip } from '../components/InfoTip'
@@ -44,7 +44,7 @@ const STATUS_LOOK: Record<OrderStatus, { icon: LucideIcon; accent: Accent }> = {
   completed: { icon: CircleCheck, accent: 'success' },
   cancelled: { icon: CircleX, accent: 'danger' },
 }
-const KIND_ICON: Record<Kind, LucideIcon> = { blank: Shirt, print: Printer, packing: Package }
+const KIND_ICON: Record<Kind, LucideIcon> = { blank: Shirt, packing: Package }
 
 /** Orders that are waiting for someone to do something next. "In progress" is being worked on, so it is not here. */
 const ACTION: { status: OrderStatus; label: string; note: string }[] = [
@@ -102,7 +102,7 @@ function Recent() {
   )
 }
 
-const KINDS: Kind[] = ['blank', 'print', 'packing']
+const KINDS: Kind[] = ['blank', 'packing']
 
 function LowStock() {
   const stock = useStock()

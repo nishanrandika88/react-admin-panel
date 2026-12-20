@@ -3,14 +3,12 @@ import { Check, Plus, Trash2, X } from 'lucide-react'
 import { useId, useMemo, useState, type ReactNode } from 'react'
 import { useFieldArray, useForm, useWatch, type Control, type FieldErrors, type Resolver, type UseFormRegister, type UseFormSetValue } from 'react-hook-form'
 import { useCustomerByPhone } from '../customers/api'
-import type { Need } from '../products/resolve'
-import { ProductLine, ShortageNotice, type ProductCatalog } from './ProductLine'
+import { orderNeeds, shortages } from './needs'
 import { InfoTip } from '../components/InfoTip'
 import { Panel } from '../components/Panel'
 import { Field } from '../components/Field'
 import { formatMinor } from '../lib/money'
 import type { Row } from '../reference/api'
-import { blankKey, keyComplete, stockKey } from '../inventory/stock'
 import { offeredFromPrices } from './offered'
 import type { TshirtPriceRow } from '../reference/pricing'
 import { courierKey, quoteCourier, quoteExtras, quoteItem, quoteOrder, type Part, type Tables } from './quote'
@@ -24,11 +22,9 @@ const defaultLines = (tables: Tables | undefined, perOrder: boolean) =>
 
 export const blankItem = (tables?: Tables): ItemFormValues => ({
   category_id: '', product_id: '', variant_id: '', color_id: '', gsm_id: '', fabric_id: '', importer_id: '', size_id: '',
-  print_type_id: '', print_size_id: '', print_location_id: '', packing: defaultLines(tables, false), tshirt_manual: '', print_manual: '', packaging_manual: '', manual_reason: '',
+  prints: [], packing: defaultLines(tables, false), tshirt_manual: '', print_manual: '', packaging_manual: '', manual_reason: '',
   design_source: 'custom', design_option: '', design_id: '',
 })
-/** A new product-based line: the customer picks a design, colour and size; the recipe fills in the rest. */
-export const blankProductItem = (tables?: Tables): ItemFormValues => ({ ...blankItem(tables), packing: [], sellable_variant_id: '' })
 export const blankOrder = (today: string, tables?: Tables): OrderFormValues => ({
   ordered_date: today, customer_name: '', contact_number: '', address: '', payment_type: 'paid', tracking_number: '', note: '',
   courier_partner_id: '', courier_lane_id: '', courier_category_id: '', weight_kg: '', courier_override: '', courier_reason: '',
@@ -51,14 +47,10 @@ interface Props {
   legacy?: boolean
   courierSaved?: { key: string; charge: number }
   extrasSaved?: { key: string; total: number }
-  /** stock_key -> on hand, to show what is in stock while choosing (a hint only; orders are never blocked) */
+  /** stock_key -> available now (on hand minus reserved), to warn while choosing (a hint only; orders are never blocked) */
   stock?: Map<string, number>
   /** offer the saved name and address when the typed number belongs to a returning customer (needs the query client) */
   recognizeCustomers?: boolean
-  /** products that can be ordered (published recipe). Without it only the older attribute-based lines are offered. */
-  catalog?: ProductCatalog
-  /** stock_availability.available by stock key, for the "not enough in stock" notice */
-  availability?: Map<string, number>
 }
 
 type Err = { message?: string } | undefined
@@ -89,19 +81,12 @@ function PartLine({ label, part, money }: { label: string; part: Part; money: (n
   return <div><dt>{label}</dt><dd>{text}{tag}</dd></div>
 }
 
-function StockHint({ v, isNone, stock, tables }: { v: ItemFormValues; isNone: boolean; stock: Map<string, number>; tables: Tables }) {
-  const parts: { label: string; n: number }[] = []
-  const blank = { ...blankKey('blank'), variant_id: v.variant_id, color_id: v.color_id, gsm_id: v.gsm_id, fabric_id: v.fabric_id, size_id: v.size_id }
-  if (keyComplete(blank)) parts.push({ label: 'garment', n: stock.get(stockKey(blank)) ?? 0 })
-  const pr = { ...blankKey('print'), print_type_id: v.print_type_id, print_size_id: v.print_size_id }
-  if (!isNone && keyComplete(pr)) parts.push({ label: 'print', n: stock.get(stockKey(pr)) ?? 0 })
-  for (const p of v.packing) if (p.packing_item_id) parts.push({ label: String(tables.packing_items?.find((x) => x.id === p.packing_item_id)?.name ?? 'packing'), n: stock.get(stockKey({ ...blankKey('packing'), packing_item_id: p.packing_item_id })) ?? 0 })
-  if (parts.length === 0) return null
-  const short = parts.filter((p) => p.n <= 0)
+function ShortageNotice({ needs, stock }: { needs: ReturnType<typeof orderNeeds>; stock: Map<string, number> }) {
+  const short = shortages(needs, stock)
+  if (short.length === 0) return null
   return (
-    <p className="muted" role="status">
-      In stock: {parts.map((p) => `${p.label} ${p.n}`).join(' · ')}.
-      {short.length > 0 && ` ${short.map((p) => p.label).join(', ')} ${short.length === 1 ? 'is' : 'are'} out of stock. You can still save the order.`}
+    <p className="notice" role="status">
+      Not enough in stock for: {short.map((x) => `${x.label} (need ${x.needed}, ${x.available} available)`).join('; ')}. You can still save the order and receive the stock later.
     </p>
   )
 }
@@ -120,8 +105,7 @@ function ReturningCustomer({ phone, name, address, onUse }: { phone: string; nam
   )
 }
 
-function ItemCard({ index, canRemoveNow, tables, control, register, setValue, errors, onRemove, currency, stock }: {
-  stock?: Map<string, number>
+function ItemCard({ index, canRemoveNow, tables, control, register, setValue, errors, onRemove, currency }: {
   index: number; canRemoveNow: boolean; tables: Tables; control: Control<OrderFormValues>; register: UseFormRegister<OrderFormValues>
   setValue: UseFormSetValue<OrderFormValues>; errors: FieldErrors<OrderFormValues>; onRemove: () => void; currency: { code: string; digits: number }
 }) {
@@ -136,7 +120,7 @@ function ItemCard({ index, canRemoveNow, tables, control, register, setValue, er
     { colorId: v.color_id, gsmId: v.gsm_id, fabricId: v.fabric_id, sizeId: v.size_id }), [tables.tshirt_prices, v.variant_id, v.color_id, v.gsm_id, v.fabric_id, v.size_id])
   const narrowed = offered !== null && !showAll
   const only = (set: 'color' | 'gsm' | 'fabric' | 'size') => (r: Row) => !narrowed || offered![set].has(r.id)
-  const isNone = (tables.print_types ?? []).find((t) => t.id === v.print_type_id)?.is_none === true
+  const prints = v.prints ?? []
   const clear = (...keys: (keyof ItemFormValues)[]) => keys.forEach((k) => setValue(`items.${index}.${k}` as `items.${number}.size_id`, ''))
   const reg = <K extends keyof ItemFormValues>(k: K) => register(`items.${index}.${k}` as `items.${number}.size_id`)
   const err = (k: keyof ItemFormValues) => (e?.[k] as Err)?.message
@@ -152,7 +136,7 @@ function ItemCard({ index, canRemoveNow, tables, control, register, setValue, er
       </fieldset>
     )
   }
-  const productReg = reg('product_id'), variantReg = reg('variant_id'), typeReg = reg('print_type_id'), psReg = reg('print_size_id')
+  const productReg = reg('product_id'), variantReg = reg('variant_id')
   const manualInput = (key: 'tshirt_manual' | 'print_manual' | 'packaging_manual', label: string, part: Part) =>
     (part.state === 'missing' || part.state === 'manual') && (
       <div className="manual-price">
@@ -210,24 +194,36 @@ function ItemCard({ index, canRemoveNow, tables, control, register, setValue, er
       {v.variant_id && pick(tables, 'sizes', '', (r) => r.variant_id === v.variant_id).length === 0 &&
         <p className="muted" role="status">No sizes are set up for this type yet. An admin can add them under Reference data.</p>}
 
-      <h3 className="item-card__sub">Print</h3>
-      <div className="form-grid form-grid--3">
-        <Select label="Print type" error={err('print_type_id')} {...typeReg}
-          onChange={(ev) => { void typeReg.onChange(ev); clear('print_size_id', 'print_location_id') }}>
-          <option value="">Choose a print type…</option>
-          {pick(tables, 'print_types', v.print_type_id).map((r) => <option key={r.id} value={r.id}>{name(r)}</option>)}
-        </Select>
-        {!isNone && <>
-          <Select label="Print size" error={err('print_size_id')} disabled={!v.print_type_id} {...psReg}
-            onChange={(ev) => { void psReg.onChange(ev); clear('print_location_id') }}>
-            <option value="">{v.print_type_id ? 'Choose a print size…' : 'Choose a print type first'}</option>
-            {pick(tables, 'print_sizes', v.print_size_id, (r) => r.print_type_id === v.print_type_id).map((r) => <option key={r.id} value={r.id}>{name(r)}</option>)}
-          </Select>
-          <Select label="Print location" error={err('print_location_id')} disabled={!v.print_size_id} {...reg('print_location_id')}>
-            <option value="">{v.print_size_id ? 'Choose a location…' : 'Choose a print size first'}</option>
-            {pick(tables, 'print_locations', v.print_location_id, (r) => r.print_size_id === v.print_size_id).map((r) => <option key={r.id} value={r.id}>{name(r)}</option>)}
-          </Select>
-        </>}
+      <div className="packing" role="group" aria-label={`Prints for item ${index + 1}`}>
+        <h3 className="item-card__sub">Prints <InfoTip label="About prints">Add one row for every print on this shirt: the artwork, its print size and where it goes. Leave it empty for a plain shirt.</InfoTip></h3>
+        {prints.map((p, pi) => {
+          const art = (tables.designs ?? []).find((d) => d.id === p.design_id)
+          const pe = e?.prints?.[pi]
+          const at = `items.${index}.prints.${pi}` as const
+          return (
+            <div key={pi} className="line-row">
+              <Select label={`Artwork ${pi + 1}`} error={(pe?.design_id as Err)?.message} {...register(`${at}.design_id`)}
+                onChange={(ev) => { void register(`${at}.design_id`).onChange(ev); setValue(`${at}.print_size_id`, ''); setValue(`${at}.print_location_id`, '') }}>
+                <option value="">Choose an artwork…</option>
+                {pick(tables, 'designs', p.design_id).map((r) => <option key={r.id} value={r.id}>{name(r)}</option>)}
+              </Select>
+              <Select label={`Print size ${pi + 1}`} error={(pe?.print_size_id as Err)?.message} disabled={!p.design_id} {...register(`${at}.print_size_id`)}
+                onChange={(ev) => { void register(`${at}.print_size_id`).onChange(ev); setValue(`${at}.print_location_id`, '') }}>
+                <option value="">{p.design_id ? 'Choose a size…' : 'Choose an artwork first'}</option>
+                {pick(tables, 'print_sizes', p.print_size_id, (r) => !!art && r.print_type_id === art.print_type_id).map((r) => <option key={r.id} value={r.id}>{name(r)}</option>)}
+              </Select>
+              <Select label={`Location ${pi + 1}`} error={(pe?.print_location_id as Err)?.message} disabled={!p.print_size_id} {...register(`${at}.print_location_id`)}>
+                <option value="">{p.print_size_id ? 'Choose where…' : 'Choose a size first'}</option>
+                {pick(tables, 'print_locations', p.print_location_id, (r) => r.print_size_id === p.print_size_id).map((r) => <option key={r.id} value={r.id}>{name(r)}</option>)}
+              </Select>
+              <div className="line-row__end">
+                <button type="button" className="btn btn--icon btn--soft-danger" aria-label={`Remove print ${pi + 1}`} title="Remove" onClick={() => setValue(`items.${index}.prints`, prints.filter((_, j) => j !== pi), { shouldDirty: true })}><X size={16} aria-hidden="true" /></button>
+              </div>
+            </div>
+          )
+        })}
+        {prints.length === 0 && <p className="muted">No print: a plain shirt.</p>}
+        <button type="button" className="btn btn--add btn--small" onClick={() => setValue(`items.${index}.prints`, [...prints, { design_id: '', print_size_id: '', print_location_id: '' }], { shouldDirty: true })}><Plus size={14} aria-hidden="true" />Add a print</button>
       </div>
 
       <div className="packing" role="group" aria-label={`Packing for item ${index + 1}`}>
@@ -272,7 +268,6 @@ function ItemCard({ index, canRemoveNow, tables, control, register, setValue, er
         </dl>
         {q.tshirt.state === 'saved' && <p className="muted">Prices are as saved on this order.<InfoTip label="About saved prices">Later price changes do not affect this order.</InfoTip></p>}
       </div>
-      {stock && !saved && <StockHint v={v} isNone={isNone} stock={stock} tables={tables} />}
       <button type="button" className="btn btn--small btn--soft-danger item-card__remove" onClick={onRemove} disabled={!canRemoveNow}>
         <Trash2 size={14} aria-hidden="true" />{saved ? `Cancel item ${index + 1}` : `Remove item ${index + 1}`}
       </button>
@@ -280,7 +275,7 @@ function ItemCard({ index, canRemoveNow, tables, control, register, setValue, er
   )
 }
 
-export function OrderForm({ mode, defaults, tables, currency, marginPercent, today, onSubmit, onCancel, itemsLocked = false, legacy = false, courierSaved, extrasSaved, stock, recognizeCustomers = false, catalog, availability }: Props) {
+export function OrderForm({ mode, defaults, tables, currency, marginPercent, today, onSubmit, onCancel, itemsLocked = false, legacy = false, courierSaved, extrasSaved, stock, recognizeCustomers = false }: Props) {
   const editing = mode === 'edit'
   const schema = useMemo(() => makeOrderSchema({ minorDigits: currency.digits, tables, today, editing, legacy, courierSaved, extrasSaved }), [currency.digits, tables, today, editing, legacy, courierSaved, extrasSaved])
   const { register, control, handleSubmit, setValue, formState: { errors, isSubmitting, submitCount } } = useForm<OrderFormValues>({
@@ -290,8 +285,6 @@ export function OrderForm({ mode, defaults, tables, currency, marginPercent, tod
   const { fields, append, remove } = useFieldArray({ control, name: 'items' })
   const w = useWatch({ control }) as Partial<OrderFormValues>
   const [serverError, setServerError] = useState<string | null>(null)
-  const [needs, setNeeds] = useState<Record<string, Need[]>>({})
-  const setNeedsFor = (k: string, n: Need[]) => setNeeds((p) => (JSON.stringify(p[k] ?? []) === JSON.stringify(n) ? p : { ...p, [k]: n }))
 
   const items = (w.items ?? []) as ItemFormValues[]
   const money = (n: number) => formatMinor(n, currency.code, currency.digits)
@@ -356,18 +349,13 @@ export function OrderForm({ mode, defaults, tables, currency, marginPercent, tod
             {itemsLocked && <p className="notice">Items cannot be changed while the order is Ready or Dispatched. Move it back to In progress first. You can still edit the order details and courier.</p>}
             <fieldset disabled={itemsLocked} className="bare">
               {fields.map((f, i) => (
-                catalog && items[i]?.sellable_variant_id !== undefined
-                  ? <ProductLine key={f.id} fieldKey={f.id} index={i} catalog={catalog} tables={tables} control={control} register={register} setValue={setValue} errors={errors} currency={currency}
-                      canRemoveNow={active.length > 1 || !!items[i]?.cancel} onNeeds={setNeedsFor}
-                      onRemove={() => (items[i]?.id ? setValue(`items.${i}.cancel`, true) : remove(i))} />
-                  : <ItemCard key={f.id} stock={stock} index={i} tables={tables} control={control} register={register} setValue={setValue} errors={errors} currency={currency}
-                      canRemoveNow={active.length > 1 || !!items[i]?.cancel}
-                      onRemove={() => (items[i]?.id ? setValue(`items.${i}.cancel`, true) : remove(i))} />
+                <ItemCard key={f.id} index={i} tables={tables} control={control} register={register} setValue={setValue} errors={errors} currency={currency}
+                  canRemoveNow={active.length > 1 || !!items[i]?.cancel}
+                  onRemove={() => (items[i]?.id ? setValue(`items.${i}.cancel`, true) : remove(i))} />
               ))}
-              {catalog && <ShortageNotice available={availability} lines={fields.flatMap((f, i) => (items[i]?.cancel || items[i]?.sellable_variant_id === undefined || items[i]?.id ? [] : [needs[f.id] ?? []]))} />}
+              {stock && <ShortageNotice needs={orderNeeds(items, w.extra_packing ?? [], tables)} stock={stock} />}
               <div className="row-actions">
-                {catalog && <button type="button" className="btn btn--add" onClick={() => append(blankProductItem(tables))}><Plus size={16} aria-hidden="true" />Add a product</button>}
-                <button type="button" className={catalog ? 'btn btn--add btn--small' : 'btn btn--add'} onClick={() => append(blankItem(tables))}><Plus size={16} aria-hidden="true" />{catalog ? 'Add a custom garment (advanced)' : 'Add another item'}</button>
+                <button type="button" className="btn btn--add" onClick={() => append(blankItem(tables))}><Plus size={16} aria-hidden="true" />Add another item</button>
               </div>
             </fieldset>
             </div>
@@ -387,7 +375,6 @@ export function OrderForm({ mode, defaults, tables, currency, marginPercent, tod
                 <div className="line-row__end">
                   <button type="button" className="btn btn--icon btn--soft-danger" aria-label={`Remove extra packing ${pi + 1}`} title="Remove" onClick={() => setValue('extra_packing', extraLines.filter((_, j) => j !== pi), { shouldDirty: true })}><X size={16} aria-hidden="true" /></button>
                 </div>
-                {stock && p.packing_item_id && <span className="muted line-row__stock">In stock: {stock.get(stockKey({ ...blankKey('packing'), packing_item_id: p.packing_item_id })) ?? 0}</span>}
               </div>
             ))}
             <button type="button" className="btn btn--add btn--small" onClick={() => setValue('extra_packing', [...extraLines, { packing_item_id: '', quantity: '1' }], { shouldDirty: true })}><Plus size={14} aria-hidden="true" />Add extra packing</button>

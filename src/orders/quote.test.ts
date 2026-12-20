@@ -11,9 +11,11 @@ describe('quoteItem', () => {
     expect(q.subtotal).toBe(252000)
     expect(q.complete).toBe(true)
   })
-  it('"no print" is free and print location does not change the price', () => {
-    expect(quoteItem(item({ print_type_id: 'pt0', print_size_id: '', print_location_id: '' }), tables, 2).print.minor).toBe(0)
-    expect(quoteItem(item({ print_location_id: '' }), tables, 2).print.minor).toBe(50000)
+  it('no prints is free; every print adds its own price and the place does not change it', () => {
+    expect(quoteItem(item({ prints: [] }), tables, 2).print.minor).toBe(0)
+    const one = { design_id: 'd1', print_size_id: 'ps1', print_location_id: 'pl1' }
+    expect(quoteItem(item({ prints: [one] }), tables, 2).print.minor).toBe(50000)
+    expect(quoteItem(item({ prints: [one, { ...one, print_location_id: 'pl2' }] }), tables, 2).print.minor).toBe(100000)
   })
   it('does not guess a missing price; a manual price is flagged and needs a reason', () => {
     const q = quoteItem(item({ size_id: 'z2' }), tables, 2)

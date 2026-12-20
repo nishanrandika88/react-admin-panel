@@ -30,9 +30,7 @@ beforeEach(() => {
   db.data = {
     customers: [{ id: 'c1', display_id: 'CUS-000001', name: 'Test Buyer', phone: '0771234567', email: null, address: '1 Test Road', notes: null, archived_at: null, created_at: '2026-12-01' }],
     designs: [{ id: 'd1', code: 'DES-0001', name: 'Sample Design', description: null, print_type_id: 'pt1', archived_at: null }],
-    sellable_products: [{ id: 'p1', design_id: 'd1', variant_id: 'v1', audience: 'unisex', name: 'Sample Design · Type X · Unisex', description: null, archived_at: null }],
-    sellable_variants: [{ id: 'sv1', sku: 'SKU-000001', sellable_product_id: 'p1', variant_id: 'v1', color_id: 'c1', size_id: 'z1', archived_at: null }],
-    product_images: [{ id: 'i1', design_id: 'd1', sellable_product_id: null, sellable_variant_id: null, storage_path: 'design/d1/f1.png', mime_type: 'image/png', size_bytes: 10, kind: 'front', alt_text: null, sort_order: 0, is_cover: true }],
+    product_images: [{ id: 'i1', design_id: 'd1', storage_path: 'design/d1/f1.png', mime_type: 'image/png', size_bytes: 10, kind: 'front', alt_text: null, sort_order: 0, is_cover: true }],
     products: [{ id: 'pr1', name: 'T-shirt' }], product_variants: [{ id: 'v1', product_id: 'pr1', name: 'Type X', archived_at: null }],
     colors: [{ id: 'c1', name: 'Sand', archived_at: null }], sizes: [{ id: 'z1', variant_id: 'v1', label: 'M', archived_at: null }],
     print_types: [{ id: 'pt1', name: 'DTF', is_none: false, archived_at: null }],
@@ -70,25 +68,27 @@ describe('CustomersPage', () => {
   })
 })
 
-describe('ProductsPage', () => {
-  it('shows designs, products, variants and pictures; staff can add pictures but not change the catalog', async () => {
+describe('ProductsPage (artworks)', () => {
+  it('shows artworks and their pictures; staff can add pictures but not change the list', async () => {
     renderWithAuth(<ProductsPage />, staff())
     expect(await screen.findByRole('heading', { name: /Sample Design/, level: 2 })).toBeInTheDocument()
-    expect(screen.getByText('SKU-000001')).toBeInTheDocument()
     expect(await screen.findByAltText('Front picture of Sample Design')).toHaveAttribute('src', expect.stringContaining('design/d1/f1.png'))
     expect(screen.getAllByText('Cover').length).toBeGreaterThan(0)
     expect(screen.getAllByLabelText('Choose pictures').length).toBeGreaterThan(0)
-    expect(screen.queryByRole('button', { name: 'New design' })).not.toBeInTheDocument()
+    expect(screen.queryByRole('button', { name: 'New artwork' })).not.toBeInTheDocument()
     expect(screen.queryByRole('button', { name: /Deactivate/ })).not.toBeInTheDocument()
   })
-  it('admin can start a new design; saving needs a name', async () => {
+  it('admin can start a new artwork; it needs a name and a print technique', async () => {
     renderWithAuth(<ProductsPage />, admin())
-    await userEvent.click(await screen.findByRole('button', { name: 'New design' }))
-    await userEvent.click(screen.getByRole('button', { name: 'Save design' }))
-    expect(await screen.findByText('Enter a name for the design.')).toBeInTheDocument()
-    await userEvent.type(screen.getByLabelText('Design name'), 'Another')
-    await userEvent.click(screen.getByRole('button', { name: 'Save design' }))
-    await waitFor(() => expect(db.inserts[0]).toMatchObject({ table: 'designs', values: { name: 'Another', print_type_id: null } }))
+    await userEvent.click(await screen.findByRole('button', { name: 'New artwork' }))
+    await userEvent.click(screen.getByRole('button', { name: 'Save artwork' }))
+    expect(await screen.findByText('Enter a name for the artwork.')).toBeInTheDocument()
+    await userEvent.type(screen.getByLabelText('Artwork name'), 'Another')
+    await userEvent.click(screen.getByRole('button', { name: 'Save artwork' }))
+    expect(await screen.findByText(/Choose how it is printed/)).toBeInTheDocument()
+    await userEvent.selectOptions(screen.getByLabelText('How it is printed'), 'pt1')
+    await userEvent.click(screen.getByRole('button', { name: 'Save artwork' }))
+    await waitFor(() => expect(db.inserts[0]).toMatchObject({ table: 'designs', values: { name: 'Another', print_type_id: 'pt1' } }))
   })
   it('rejects a disguised file with a plain message and uploads nothing', async () => {
     renderWithAuth(<ProductsPage />, staff())
@@ -98,10 +98,10 @@ describe('ProductsPage', () => {
     expect(await screen.findByText(/content does not match/)).toBeInTheDocument()
     expect(db.inserts.filter((i) => i.table === 'product_images')).toHaveLength(0)
   })
-  it('shows an empty state when there are no designs', async () => {
+  it('shows an empty state when there are no artworks', async () => {
     db.data.designs = []
     renderWithAuth(<ProductsPage />, admin())
-    expect(await screen.findByText('No designs yet')).toBeInTheDocument()
+    expect(await screen.findByText('No artworks yet')).toBeInTheDocument()
   })
 })
 

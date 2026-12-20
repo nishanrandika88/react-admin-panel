@@ -9,12 +9,10 @@ import { describeKey, type StockKey } from './stock'
 /** Readable name for a stock key from the availability view (the key text is the same one the database builds). */
 export function describeAvailability(a: Availability, t: Record<string, Row[]>, designName: (id: string) => string): string {
   const p = a.stock_key.split(':')
-  if (p[0] === 'transfer') return `Print transfer · ${designName(p[1] ?? '')} · ${String(t.print_sizes?.find((x) => x.id === p[2])?.name ?? '?')}`
+  if (p[0] === 'transfer') return `Prints · ${designName(p[1] ?? '')} · ${String(t.print_sizes?.find((x) => x.id === p[2])?.name ?? '?')}`
   const key: StockKey = a.kind === 'packing'
     ? { kind: 'packing', variant_id: '', color_id: '', gsm_id: '', fabric_id: '', size_id: '', print_type_id: '', print_size_id: '', packing_item_id: p[8] ?? '' }
-    : a.kind === 'print'
-      ? { kind: 'print', variant_id: '', color_id: '', gsm_id: '', fabric_id: '', size_id: '', print_type_id: p[6] ?? '', print_size_id: p[7] ?? '', packing_item_id: '' }
-      : { kind: 'blank', variant_id: p[1] ?? '', color_id: p[2] ?? '', gsm_id: p[3] ?? '', fabric_id: p[4] ?? '', size_id: p[5] ?? '', print_type_id: '', print_size_id: '', packing_item_id: '' }
+    : { kind: 'blank', variant_id: p[1] ?? '', color_id: p[2] ?? '', gsm_id: p[3] ?? '', fabric_id: p[4] ?? '', size_id: p[5] ?? '', print_type_id: '', print_size_id: '', packing_item_id: '' }
   return describeKey(key, t)
 }
 
@@ -28,19 +26,19 @@ function ReceiveTransfers({ today, tables }: { today: string; tables: Record<str
   const submit = async (e: FormEvent) => {
     e.preventDefault(); setError(null); setDone(null)
     const n = Number(qty)
-    if (!design) return setError('Choose a design.')
-    if (!d?.print_type_id) return setError('Choose this design\'s print technique first (Products page).')
+    if (!design) return setError('Choose an artwork.')
+    if (!d?.print_type_id) return setError('Choose this artwork\'s print technique first (Artworks page).')
     if (!size) return setError('Choose a print size.')
     if (!Number.isInteger(n) || n < 1) return setError('Enter a whole number of transfers, 1 or more.')
     try { await write.mutateAsync({ design_id: design, print_size_id: size, quantity: n, movement_type: 'receipt', moved_on: date }); setDone(`Added ${n} transfer${n === 1 ? '' : 's'}.`); setQty('') } catch (err) { setError((err as Error).message) }
   }
   return (
-    <form className="card stack" onSubmit={(e) => void submit(e)} noValidate aria-label="Receive print transfers">
-      <h3>Receive print transfers <InfoTip label="About print transfers">Ready-to-press print pieces for one design at one print size. They are used up when the products that use them are dispatched.</InfoTip></h3>
+    <form className="card stack" onSubmit={(e) => void submit(e)} noValidate aria-label="Receive prints">
+      <h3>Receive prints <InfoTip label="About prints">The prints your print supplier made for one artwork at one print size (for example Artwork 1, A3). One is used up for every print on an order when that order is dispatched.</InfoTip></h3>
       {error && <p role="alert" className="form-error">{error}</p>}
       {done && <p role="status">{done}</p>}
       <div className="inline-form">
-        <div className="field"><label htmlFor="tr-design">Design</label>
+        <div className="field"><label htmlFor="tr-design">Artwork</label>
           <select id="tr-design" value={design} onChange={(e) => { setDesign(e.target.value); setSize('') }}><option value="">Choose…</option>{(cat.data?.designs ?? []).filter((x) => !x.archived_at).map((x) => <option key={x.id} value={x.id}>{x.name}</option>)}</select></div>
         <div className="field"><label htmlFor="tr-size">Print size</label>
           <select id="tr-size" value={size} disabled={!design} onChange={(e) => setSize(e.target.value)}><option value="">Choose…</option>{sizes.map((s) => <option key={s.id} value={s.id}>{String(s.name)}</option>)}</select></div>
@@ -56,7 +54,7 @@ function ReceiveTransfers({ today, tables }: { today: string; tables: Record<str
 export function AvailabilityPanel({ tables, today }: { tables: Record<string, Row[]>; today: string }) {
   const q = useAvailability()
   const cat = useCatalog()
-  const [filter, setFilter] = useState<'all' | 'blank' | 'transfer' | 'print' | 'packing'>('all')
+  const [filter, setFilter] = useState<'all' | 'blank' | 'transfer' | 'packing'>('all')
   const [shortOnly, setShortOnly] = useState(false)
   const name = (id: string) => cat.data?.designs.find((d) => d.id === id)?.name ?? '?'
   const rows = useMemo(() => (q.data ?? []).map((a) => ({ a, label: describeAvailability(a, tables, name) }))
@@ -69,7 +67,7 @@ export function AvailabilityPanel({ tables, today }: { tables: Record<string, Ro
       <div className="inline-form">
         <div className="field"><label htmlFor="av-kind">Show</label>
           <select id="av-kind" value={filter} onChange={(e) => setFilter(e.target.value as typeof filter)}>
-            <option value="all">Everything</option><option value="blank">Blank garments</option><option value="transfer">Print transfers (by design)</option><option value="print">Print work (older orders)</option><option value="packing">Packing</option></select></div>
+            <option value="all">Everything</option><option value="blank">Blank garments</option><option value="transfer">Prints (by artwork)</option><option value="packing">Packing</option></select></div>
         <label className="check"><input type="checkbox" checked={shortOnly} onChange={(e) => setShortOnly(e.target.checked)} /> Only lines that are short</label>
       </div>
       {q.isPending ? <LoadingState label="Loading availability…" /> : q.isError ? <ErrorState message={(q.error as Error).message} onRetry={() => void q.refetch()} />

@@ -1,11 +1,9 @@
 import { useNavigate, useParams } from 'react-router-dom'
-import { useReference } from '../reference/api'
-import { useStock } from '../inventory/api'
+import { useReference, type Row } from '../reference/api'
 import { EmptyState, ErrorState, LoadingState } from '../components/StateViews'
 import { OrderError, todayIn, useOrder, useSaveOrder, useShopSettings } from '../orders/api'
-import { blankOrder, blankProductItem, OrderForm } from '../orders/OrderForm'
-import { AVAILABILITY_KEY, useAvailability, useCatalog, useRecipes } from '../products/api'
-import { activeRecipe } from '../products/resolve'
+import { blankOrder, OrderForm } from '../orders/OrderForm'
+import { useAvailability, useCatalog } from '../products/api'
 import { useMemo } from 'react'
 import { minorToInput } from '../orders/totals'
 import { itemsEditable } from '../orders/transitions'
@@ -19,18 +17,14 @@ export function OrderFormPage({ mode }: { mode: 'create' | 'edit' }) {
   const { id } = useParams()
   const nav = useNavigate()
   const ref = useReference()
-  const stockQ = useStock()
   const settings = useShopSettings()
   const detail = useOrder(mode === 'edit' ? id : undefined)
   const save = useSaveOrder()
   const catalogQ = useCatalog()
-  const recipesQ = useRecipes()
   const availQ = useAvailability()
-  const catalog = useMemo(() => (catalogQ.data && recipesQ.data ? { ...catalogQ.data, recipes: recipesQ.data.recipes, lines: recipesQ.data.lines } : undefined), [catalogQ.data, recipesQ.data])
   const availability = useMemo(() => (availQ.data ? new Map(availQ.data.map((a) => [a.stock_key, a.available])) : undefined), [availQ.data])
-  void AVAILABILITY_KEY
 
-  const loading = ref.isPending || settings.isPending || catalogQ.isPending || recipesQ.isPending || (mode === 'edit' && detail.isPending)
+  const loading = ref.isPending || settings.isPending || catalogQ.isPending || (mode === 'edit' && detail.isPending)
   const failed = ref.isError || settings.isError || (mode === 'edit' && detail.isError)
   const title = mode === 'edit' ? 'Edit order' : 'New order'
   if (loading) return <><h1>{title}</h1><LoadingState label="Loading…" /></>
@@ -39,7 +33,8 @@ export function OrderFormPage({ mode }: { mode: 'create' | 'edit' }) {
   }
   const { currency_code: code, currency_minor_digits: digits, timezone } = settings.data
   const today = todayIn(timezone)
-  const tables = ref.data.tables
+  // artworks are offered next to the reference lists so the form can find each one's print technique
+  const tables = { ...ref.data.tables, designs: (catalogQ.data?.designs ?? []) as unknown as Row[] }
   const mm = (n: number | null) => (n === null ? '' : minorToInput(n, digits))
   let legacy = false
   let marginPercent = ref.data.settings.margin_percent
@@ -64,10 +59,10 @@ export function OrderFormPage({ mode }: { mode: 'create' | 'edit' }) {
       const base: ItemFormValues = {
         id: i.id, category_id: i.category_id ?? '', product_id: i.product_id ?? '', variant_id: i.variant_id ?? '', color_id: i.color_id,
         gsm_id: i.gsm_id ?? '', fabric_id: i.fabric_id ?? '', importer_id: i.importer_id ?? '', size_id: i.size_id ?? '',
-        print_type_id: i.print_type_id ?? '', print_size_id: i.print_size_id ?? '', print_location_id: i.print_location_id ?? '',
+        prints: (i.prints ?? []).map((p) => ({ design_id: p.design_id, print_size_id: p.print_size_id, print_location_id: p.print_location_id })),
         packing: i.packing.map((p) => ({ packing_item_id: p.packing_item_id, quantity: String(p.quantity) })),
         tshirt_manual: mm(i.tshirt_manual_minor), print_manual: mm(i.print_manual_minor), packaging_manual: mm(i.packaging_manual_minor),
-        manual_reason: i.manual_reason ?? '', design_option: i.design_option ?? '', design_id: i.design_id ?? '', design_source: i.design_source, ...(i.sellable_variant_id ? { sellable_variant_id: i.sellable_variant_id } : {}),
+        manual_reason: i.manual_reason ?? '', design_option: i.design_option ?? '', design_id: i.design_id ?? '', design_source: i.design_source
       }
       return { ...base, snapshot: { key: priceKey(base), tshirt: i.tshirt_price_minor ?? 0, print: i.print_price_minor ?? 0, packaging: i.packaging_price_minor ?? 0 } }
     }
@@ -87,13 +82,12 @@ export function OrderFormPage({ mode }: { mode: 'create' | 'edit' }) {
     }
   } else {
     defaults = blankOrder(today, tables)
-    if (catalog?.products.some((p) => !p.archived_at && activeRecipe(catalog.recipes, p.id))) defaults = { ...defaults, items: [blankProductItem(tables)] }
   }
 
   return (
     <>
       <h1>{mode === 'edit' ? `Edit ${detail.data?.order.display_id}` : title}</h1>
-      <OrderForm recognizeCustomers catalog={legacy ? undefined : catalog} availability={availability}
+      <OrderForm recognizeCustomers
         mode={mode}
         defaults={defaults}
         tables={tables}
@@ -101,7 +95,7 @@ export function OrderFormPage({ mode }: { mode: 'create' | 'edit' }) {
         legacy={legacy}
         courierSaved={courierSaved}
         extrasSaved={extrasSaved}
-        stock={stockQ.data ? new Map(stockQ.data.levels.map((l) => [String(l.stock_key), Number(l.on_hand)])) : undefined}
+        stock={availability}
         today={today}
         currency={{ code, digits }}
         itemsLocked={locked}

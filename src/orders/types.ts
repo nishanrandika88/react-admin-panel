@@ -97,9 +97,8 @@ export interface OrderItem {
   gsm_id: string | null
   fabric_id: string | null
   importer_id: string | null
-  print_type_id: string | null
-  print_size_id: string | null
-  print_location_id: string | null
+  /** the prints on this garment, as saved (with the price each had) */
+  prints: { design_id: string; design_name: string; print_type_id: string; print_size_id: string; print_location_id: string; unit_price_minor: number | null }[]
   packing: { packing_item_id: string; name: string; quantity: number; unit_price_minor: number | null }[]
   tshirt_price_minor: number | null
   print_price_minor: number | null
@@ -111,9 +110,6 @@ export interface OrderItem {
   design_option: string | null
   design_id: string | null
   design_source: DesignSource
-  sellable_variant_id: string | null
-  sku_snapshot: string | null
-  product_name_snapshot: string | null
   status: ItemStatus
   done_at: string | null
   cancelled_at: string | null

@@ -53,11 +53,11 @@ const order = (over = {}) => ({
 const item = (n: number, status = 'todo', over = {}) => ({
   id: `i${n}`, order_id: 'o1', line_no: n, style_id: null, audience: null, size_label: null, color_id: 'c1', price_minor: 125000,
   category_id: null, product_id: 'p1', variant_id: 'v1', size_id: 'z1', gsm_id: 'g1', fabric_id: 'f1', importer_id: null,
-  print_type_id: 'pt1', print_size_id: 'ps1', print_location_id: 'pl1', packing: [{ packing_item_id: 'k1', name: 'Bag', quantity: 2, unit_price_minor: 1000 }],
+  prints: [{ design_id: 'd1', design_name: 'Artwork One', print_type_id: 'pt1', print_size_id: 'ps1', print_location_id: 'pl1', unit_price_minor: 23000 }], packing: [{ packing_item_id: 'k1', name: 'Bag', quantity: 2, unit_price_minor: 1000 }],
   tshirt_price_minor: 100000, print_price_minor: 23000, packaging_price_minor: 2000, tshirt_manual_minor: null, print_manual_minor: null, packaging_manual_minor: null, manual_reason: null,
   design_option: null, design_id: null, design_source: 'custom', status, done_at: null, cancelled_at: null, ...over,
 })
-const legacyItem = (n: number) => item(n, 'todo', { style_id: 's1', audience: 'adult', size_label: 'M', product_id: null, variant_id: null, size_id: null, gsm_id: null, fabric_id: null, print_type_id: null, print_size_id: null, print_location_id: null, packing: [], tshirt_price_minor: null, print_price_minor: null, packaging_price_minor: null })
+const legacyItem = (n: number) => item(n, 'todo', { style_id: 's1', audience: 'adult', size_label: 'M', product_id: null, variant_id: null, size_id: null, gsm_id: null, fabric_id: null, prints: [], packing: [], tshirt_price_minor: null, print_price_minor: null, packaging_price_minor: null })
 const catalogRows = {
   product_types: [{ id: 't', name: 'T', archived_at: null }], product_styles: [{ id: 's1', type_id: 't', name: 'Style One', description: null, sort_order: 1, archived_at: null }],
   colors: [{ id: 'c1', name: 'Sand', hex: null, archived_at: null }],
@@ -159,7 +159,7 @@ describe('OrderDetailPage', () => {
     expect(rows[1]).toHaveTextContent('Product One')
     expect(rows[1]).toHaveTextContent('Type One')
     expect(rows[1]).toHaveTextContent('Sand · M · 180 GSM · Fabric One')
-    expect(rows[1]).toHaveTextContent('Print: Print One · Small · Front')
+    expect(rows[1]).toHaveTextContent('Prints: Artwork One · Small · Front')
     expect(rows[1]).toHaveTextContent('T-shirt LKR 1,000.00 · Print LKR 230.00 · Packaging LKR 20.00')
     expect(rows[1]).toHaveTextContent('Bag x2')
     expect(screen.getByText('Subtotal').nextSibling).toHaveTextContent('LKR 2,500.00')

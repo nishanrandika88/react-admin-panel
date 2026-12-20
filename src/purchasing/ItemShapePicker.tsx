@@ -4,7 +4,7 @@ import type { Design } from '../products/api'
 import type { Row } from '../reference/api'
 import { emptyShape, type ItemShape, type PurchaseKind, PURCHASE_KIND_LABEL } from './items'
 
-/** Picks one purchasable item: blank garment, print transfer (design + size) or packing. Blank/packing reuse the stock picker. */
+/** Picks one purchasable item: blank garment, prints (artwork + size) or packing. Blank/packing reuse the stock picker. */
 export function ItemShapePicker({ value, onChange, tables, designs }: { value: ItemShape; onChange: (s: ItemShape) => void; tables: Record<string, Row[]>; designs: Design[] }) {
   const asKey = (): StockKey => ({ ...blankKey(value.kind === 'blank' ? 'blank' : 'packing'), variant_id: value.variant_id, color_id: value.color_id, gsm_id: value.gsm_id, fabric_id: value.fabric_id, size_id: value.size_id, packing_item_id: value.packing_item_id })
   const kinds = Object.keys(PURCHASE_KIND_LABEL) as PurchaseKind[]
@@ -19,7 +19,7 @@ export function ItemShapePicker({ value, onChange, tables, designs }: { value: I
         </div>
         {value.kind === 'transfer' && <>
           <div className="field">
-            <label htmlFor="pk-design">Design</label>
+            <label htmlFor="pk-design">Artwork</label>
             <select id="pk-design" value={value.design_id} onChange={(e) => onChange({ ...value, design_id: e.target.value })}>
               <option value="">Choose…</option>
               {designs.filter((d) => !d.archived_at || d.id === value.design_id).map((d) => <option key={d.id} value={d.id}>{d.name}</option>)}

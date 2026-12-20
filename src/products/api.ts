@@ -1,7 +1,6 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { getSupabase } from '../lib/supabase'
 import { IMAGE_BUCKET, uploadWithProgress } from './upload'
-import type { Recipe, RecipeLine } from './resolve'
 import { newImagePath, OWNER_COLUMN, validateProductImage, type ImageKind, type OwnerKind, type ProductImage } from './images'
 
 /** Not ['catalog']: the older catalog (colours, styles, size charts) caches different data under that key, and sharing it blanked the order page right after an order was saved. */
@@ -12,9 +11,7 @@ export type Audience = (typeof AUDIENCES)[number]
 export const AUDIENCE_LABEL: Record<Audience, string> = { unisex: 'Unisex', men: 'Men', women: 'Women', kids: 'Kids' }
 
 export interface Design { id: string; code: string; name: string; description: string | null; print_type_id: string | null; archived_at: string | null }
-export interface SellableProduct { id: string; design_id: string; variant_id: string; audience: Audience; name: string; description: string | null; archived_at: string | null }
-export interface SellableVariant { id: string; sku: string; sellable_product_id: string; variant_id: string; color_id: string; size_id: string; archived_at: string | null }
-export interface Catalog { designs: Design[]; products: SellableProduct[]; variants: SellableVariant[]; images: ProductImage[] }
+export interface Catalog { designs: Design[]; images: ProductImage[] }
 
 export class CatalogError extends Error {}
 export function explainCatalogError(e: { code?: string; message?: string; hint?: string | null }): string {
@@ -31,14 +28,12 @@ export const useCatalog = () => useQuery({
   queryKey: CATALOG_KEY,
   queryFn: async (): Promise<Catalog> => {
     const db = getSupabase()
-    const [d, p, v, i] = await Promise.all([
+    const [d, i] = await Promise.all([
       db.from('designs').select('id,code,name,description,print_type_id,archived_at').order('created_at'),
-      db.from('sellable_products').select('id,design_id,variant_id,audience,name,description,archived_at').order('created_at'),
-      db.from('sellable_variants').select('id,sku,sellable_product_id,variant_id,color_id,size_id,archived_at').order('created_at'),
-      db.from('product_images').select('id,design_id,sellable_product_id,sellable_variant_id,storage_path,mime_type,size_bytes,kind,alt_text,sort_order,is_cover').is('archived_at', null).order('sort_order'),
+      db.from('product_images').select('id,design_id,storage_path,mime_type,size_bytes,kind,alt_text,sort_order,is_cover').is('archived_at', null).order('sort_order'),
     ])
-    if (d.error || p.error || v.error || i.error) throw new Error('Could not load products. Check your connection and try again.')
-    return { designs: d.data as Design[], products: p.data as SellableProduct[], variants: v.data as SellableVariant[], images: i.data as ProductImage[] }
+    if (d.error || i.error) throw new Error('Could not load artworks. Check your connection and try again.')
+    return { designs: d.data as Design[], images: i.data as ProductImage[] }
   },
 })
 
@@ -47,8 +42,8 @@ export function useCatalogWrite() {
   const qc = useQueryClient()
   return useMutation({
     mutationFn: async (op:
-      | { op: 'insert'; table: 'designs' | 'sellable_products' | 'sellable_variants'; values: Record<string, unknown> | Record<string, unknown>[] }
-      | { op: 'update'; table: 'designs' | 'sellable_products' | 'sellable_variants' | 'product_images'; id: string; values: Record<string, unknown> }) => {
+      | { op: 'insert'; table: 'designs'; values: Record<string, unknown> | Record<string, unknown>[] }
+      | { op: 'update'; table: 'designs' | 'product_images'; id: string; values: Record<string, unknown> }) => {
       const t = getSupabase().from(op.table)
       if (op.op === 'insert') {
         const { error } = await t.insert(op.values as never)
@@ -127,42 +122,6 @@ export function useImageRpc() {
       if (error) fail(error)
     },
     onSuccess: () => qc.invalidateQueries({ queryKey: CATALOG_KEY }),
-  })
-}
-
-// ---------------------------------------------------------------- recipes
-export const RECIPES_KEY = ['recipes'] as const
-export interface Recipes { recipes: Recipe[]; lines: RecipeLine[] }
-
-export const useRecipes = () => useQuery({
-  queryKey: RECIPES_KEY,
-  queryFn: async (): Promise<Recipes> => {
-    const db = getSupabase()
-    const [r, l] = await Promise.all([
-      db.from('recipes').select('id,sellable_product_id,version,status,note,activated_at').order('version'),
-      db.from('recipe_lines').select('id,recipe_id,input_kind,gsm_id,fabric_id,print_size_id,packing_item_id,quantity,basis,sort_order').order('sort_order'),
-    ])
-    if (r.error || l.error) throw new Error('Could not load recipes. Check your connection and try again.')
-    return { recipes: r.data as Recipe[], lines: l.data as RecipeLine[] }
-  },
-})
-
-export type RecipeOp =
-  | { op: 'draft'; productId: string }
-  | { op: 'lines'; recipeId: string; lines: Record<string, unknown>[] }
-  | { op: 'publish'; recipeId: string }
-
-export function useRecipeWrite() {
-  const qc = useQueryClient()
-  return useMutation({
-    mutationFn: async (o: RecipeOp) => {
-      const db = getSupabase()
-      const { error } = o.op === 'draft' ? await db.from('recipes').insert({ sellable_product_id: o.productId })
-        : o.op === 'lines' ? await db.rpc('save_recipe_lines', { p_recipe: o.recipeId, p_lines: o.lines })
-        : await db.rpc('activate_recipe', { p_recipe: o.recipeId })
-      if (error) fail(error)
-    },
-    onSuccess: () => qc.invalidateQueries({ queryKey: RECIPES_KEY }),
   })
 }
 

@@ -91,10 +91,12 @@ describe('order form validation', () => {
     expect(Object.keys(e).sort()).toEqual(['address', 'contact_number', 'customer_name'])
   })
   it('requires every selection and constrains print choices', () => {
-    const e = errs(form({ items: [item({ product_id: '', variant_id: '', color_id: '', gsm_id: '', fabric_id: '', size_id: '', print_type_id: '' })] }))
-    expect(Object.keys(e).sort()).toEqual(['items.0.color_id', 'items.0.fabric_id', 'items.0.gsm_id', 'items.0.print_type_id', 'items.0.product_id', 'items.0.size_id', 'items.0.variant_id'])
-    expect(errs(form({ items: [item({ print_size_id: '', print_location_id: '' })] }))).toMatchObject({ 'items.0.print_size_id': expect.any(String), 'items.0.print_location_id': expect.any(String) })
-    expect(errs(form({ items: [item({ print_type_id: 'pt0', print_size_id: '', print_location_id: '' })] }))).toEqual({})   // "no print"
+    const e = errs(form({ items: [item({ product_id: '', variant_id: '', color_id: '', gsm_id: '', fabric_id: '', size_id: '' })] }))
+    expect(Object.keys(e).sort()).toEqual(['items.0.color_id', 'items.0.fabric_id', 'items.0.gsm_id', 'items.0.product_id', 'items.0.size_id', 'items.0.variant_id'])
+    expect(errs(form({ items: [item({ prints: [{ design_id: '', print_size_id: '', print_location_id: '' }] })] }))).toMatchObject({ 'items.0.prints.0.design_id': expect.any(String), 'items.0.prints.0.print_size_id': expect.any(String), 'items.0.prints.0.print_location_id': expect.any(String) })
+    expect(errs(form({ items: [item({ prints: [] })] }))).toEqual({})   // a plain shirt
+    const p = { design_id: 'd1', print_size_id: 'ps1', print_location_id: 'pl1' }
+    expect(errs(form({ items: [item({ prints: [p, { ...p, print_size_id: 'ps1' }] })] }))['items.0.prints.1.print_location_id']).toMatch(/already/)
   })
   it('a missing catalog price needs a manual price and a reason; never guessed', () => {
     const noPrice = item({ size_id: 'z2' })   // no price row for L
@@ -103,7 +105,7 @@ describe('order form validation', () => {
     expect(errs(form({ items: [item({ ...noPrice, tshirt_manual: '1500' })] }))['items.0.manual_reason']).toBeTruthy()
     expect(errs(form({ items: [item({ ...noPrice, tshirt_manual: '1500', manual_reason: 'Quoted by phone' })] }))).toEqual({})
     expect(errs(form({ items: [item({ ...noPrice, tshirt_manual: '-1', manual_reason: 'x' })] }))['items.0.tshirt_manual']).toBeTruthy()
-    expect(errs(form({ items: [item({ print_size_id: 'ps2' })] }))['items.0.print_manual']).toMatch(/No print price/)
+    expect(errs(form({ items: [item({ prints: [{ design_id: 'd1', print_size_id: 'ps2', print_location_id: 'pl1' }] })] }))['items.0.print_manual']).toMatch(/No print price/)
     expect(errs(form({ items: [item({ packing: [{ packing_item_id: 'k2', quantity: '1' }] })] }))['items.0.packaging_manual']).toBeTruthy()
   })
   it('validates packing lines', () => {

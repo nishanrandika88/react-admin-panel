@@ -11,18 +11,17 @@ const blank = { ...blankKey('blank'), variant_id: 'v1', color_id: 'c1', gsm_id: 
 describe('stock keys', () => {
   it('match the database format: nine parts, only the fields of the kind', () => {
     expect(stockKey(blank)).toBe('blank:v1:c1:g1:f1:z1:::')
-    expect(stockKey({ ...blankKey('print'), print_type_id: 'pt1', print_size_id: 'ps1', color_id: 'ignored' })).toBe('print::::::pt1:ps1:')
+    expect(stockKey({ ...blankKey('blank'), variant_id: 'v1', color_id: 'c1', gsm_id: 'g1', fabric_id: 'f1', size_id: 'z1', packing_item_id: 'ignored' })).toBe('blank:v1:c1:g1:f1:z1:::')
     expect(stockKey({ ...blankKey('packing'), packing_item_id: 'k1' })).toBe('packing::::::::k1')
   })
   it('knows when a key is complete', () => {
     expect(keyComplete(blank)).toBe(true)
     expect(keyComplete({ ...blank, size_id: '' })).toBe(false)
-    expect(keyComplete(blankKey('print'))).toBe(false)
+    expect(keyComplete(blankKey('blank'))).toBe(false)
     expect(keyComplete({ ...blankKey('packing'), packing_item_id: 'k1' })).toBe(true)
   })
   it('describes items in words and builds the insert columns', () => {
     expect(describeKey(blank, t)).toBe('Prod A › Type X · Sand · 190 GSM · Cotton · M')
-    expect(describeKey({ ...blankKey('print'), print_type_id: 'pt1', print_size_id: 'ps1' }, t)).toBe('DTF › A4')
     expect(keyColumns(blank, t)).toEqual({ kind: 'blank', product_id: 'p1', variant_id: 'v1', color_id: 'c1', gsm_id: 'g1', fabric_id: 'f1', size_id: 'z1' })
     expect(keyColumns({ ...blankKey('packing'), packing_item_id: 'k1' }, t)).toEqual({ kind: 'packing', packing_item_id: 'k1' })
   })

@@ -11,6 +11,7 @@ export function isValidPhone(raw: string): boolean {
 }
 
 export interface PackingLine { packing_item_id: string; quantity: string }
+export interface PrintLine { design_id: string; print_size_id: string; print_location_id: string }
 export interface ItemSnapshot { key: string; tshirt: number; print: number; packaging: number }
 export interface ItemFormValues {
   id?: string
@@ -26,9 +27,8 @@ export interface ItemFormValues {
   fabric_id: string
   importer_id: string
   size_id: string
-  print_type_id: string
-  print_size_id: string
-  print_location_id: string
+  /** any number of prints: artwork + print size + place on the garment */
+  prints: PrintLine[]
   packing: PackingLine[]
   tshirt_manual: string
   print_manual: string
@@ -37,8 +37,6 @@ export interface ItemFormValues {
   design_source: 'custom' | 'in_store'
   design_option: string
   design_id: string
-  /** product-based line: the chosen sellable variant ('' while still choosing); undefined = an older, attribute-based line */
-  sellable_variant_id?: string
 }
 export interface OrderFormValues {
   ordered_date: string
@@ -89,9 +87,9 @@ export function makeOrderSchema(ctx: SchemaContext) {
   const text = (msg: string, max: number) => z.string().trim().min(1, msg).max(max, `Use ${max} characters or fewer.`)
   const s = z.string()
   const item = z.object({
-    id: s.optional(), cancel: z.boolean().optional(), snapshot: z.any().optional(), sellable_variant_id: s.optional(),
+    id: s.optional(), cancel: z.boolean().optional(), snapshot: z.any().optional(),
     category_id: s, product_id: s, variant_id: s, color_id: s, gsm_id: s, fabric_id: s, importer_id: s, size_id: s,
-    print_type_id: s, print_size_id: s, print_location_id: s,
+    prints: z.array(z.object({ design_id: s, print_size_id: s, print_location_id: s })),
     packing: z.array(z.object({ packing_item_id: s, quantity: s })),
     tshirt_manual: s, print_manual: s, packaging_manual: s, manual_reason: s.max(300, 'Use 300 characters or fewer.'),
     design_source: z.enum(['custom', 'in_store']),
@@ -100,19 +98,21 @@ export function makeOrderSchema(ctx: SchemaContext) {
   }).superRefine((v, c) => {
     if (v.cancel) return
     const bad = (path: string, message: string) => c.addIssue({ code: 'custom', path: [path], message })
-    if (v.sellable_variant_id === '') { bad('sellable_variant_id', 'Choose a product, colour and size.'); return }
     if (!v.product_id) bad('product_id', 'Choose a category.')
     if (!v.variant_id) bad('variant_id', 'Choose a type.')
     if (!v.color_id) bad('color_id', 'Choose a colour.')
     if (!v.gsm_id) bad('gsm_id', 'Choose a GSM.')
     if (!v.fabric_id) bad('fabric_id', 'Choose a fabric.')
     if (!v.size_id) bad('size_id', 'Choose a size.')
-    if (!v.print_type_id) bad('print_type_id', 'Choose a print type (or "no print").')
-    const none = (ctx.tables.print_types ?? []).find((x) => x.id === v.print_type_id)?.is_none === true
-    if (v.print_type_id && !none) {
-      if (!v.print_size_id) bad('print_size_id', 'Choose a print size.')
-      if (!v.print_location_id) bad('print_location_id', 'Choose a print location.')
-    }
+    const places = new Set<string>()
+    v.prints.forEach((p, i) => {
+      const at = (k: string, message: string) => c.addIssue({ code: 'custom', path: ['prints', i, k], message })
+      if (!p.design_id) at('design_id', 'Choose the artwork.')
+      if (!p.print_size_id) at('print_size_id', 'Choose the print size.')
+      if (!p.print_location_id) at('print_location_id', 'Choose where it goes on the shirt.')
+      else if (places.has(p.print_location_id)) at('print_location_id', 'Another print already goes in this place.')
+      places.add(p.print_location_id)
+    })
     const seen = new Set<string>()
     v.packing.forEach((p, i) => {
       if (!p.packing_item_id) c.addIssue({ code: 'custom', path: ['packing', i, 'packing_item_id'], message: 'Choose a packing item.' })
@@ -197,9 +197,10 @@ export function toSavePayload(v: OrderFormValues, minorDigits: number, tables: T
     const manual = (state: string, raw: string) => (state === 'manual' || state === 'saved' ? m(raw) : null)
     const usesManual = [q.tshirt.state, q.print.state, q.packaging.state].some((x) => x === 'manual' || (x === 'saved' && i.manual_reason.trim() !== ''))
     return {
-      ...(i.id ? { id: i.id } : {}), ...(i.cancel ? { cancel: true } : {}), ...(i.sellable_variant_id ? { sellable_variant_id: i.sellable_variant_id } : {}),
+      ...(i.id ? { id: i.id } : {}), ...(i.cancel ? { cancel: true } : {}), 
       category_id: i.category_id || null, product_id: i.product_id, variant_id: i.variant_id, color_id: i.color_id, gsm_id: i.gsm_id, fabric_id: i.fabric_id,
-      importer_id: i.importer_id || null, size_id: i.size_id, print_type_id: i.print_type_id, print_size_id: i.print_size_id || null, print_location_id: i.print_location_id || null,
+      importer_id: i.importer_id || null, size_id: i.size_id,
+      prints: i.prints.map((p) => ({ design_id: p.design_id, print_size_id: p.print_size_id, print_location_id: p.print_location_id })),
       packing: i.packing.filter((p) => p.packing_item_id).map((p) => ({ packing_item_id: p.packing_item_id, quantity: Number(p.quantity) })),
       tshirt_manual_minor: manual(q.tshirt.state, i.tshirt_manual), print_manual_minor: manual(q.print.state, i.print_manual),
       packaging_manual_minor: manual(q.packaging.state, i.packaging_manual), manual_reason: usesManual ? i.manual_reason.trim() || null : null,

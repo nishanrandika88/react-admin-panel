@@ -75,14 +75,12 @@ describe('InventoryPage', () => {
     expect(await screen.findByRole('heading', { name: 'No low blank garments' })).toBeInTheDocument()
   })
 
-  it('blank garments and prints have their own lists; negative stock is shown as Short', async () => {
+  it('blank garments have their own list; negative stock is shown as Short', async () => {
     renderWithAuth(<InventoryPage />, staff())
     await screen.findByRole('rowheader', { name: 'Bag' })
     await tab('Blank garments')
     const row = (await screen.findByRole('rowheader', { name: /Prod A › Type X · Sand · 190 GSM · Cotton · M/ })).closest('tr')!
     expect(row).toHaveTextContent('Short')
-    await tab('Print work')
-    expect(await screen.findByText(/No print work in stock yet/)).toBeInTheDocument()
   })
 
   it('staff can receive stock but not adjust or set alerts', async () => {
@@ -182,11 +180,11 @@ describe('InventoryPage', () => {
     expect(bag.querySelector('td[data-label="Reserved"]')).toHaveTextContent('2')
   })
 
-  it('print transfers (kept per design) are listed on Stock levels too, read-only', async () => {
+  it('prints (kept per artwork and size) are listed on Stock levels too, read-only', async () => {
     renderWithAuth(<InventoryPage />, staff())
     await screen.findByRole('rowheader', { name: 'Bag' })
-    await tab('Print transfers')
-    const row = (await screen.findByRole('rowheader', { name: /Print transfer · Design One · A4/ })).closest('tr')!
+    await tab('Prints (by artwork)')
+    const row = (await screen.findByRole('rowheader', { name: /Prints · Design One · A4/ })).closest('tr')!
     expect(row).toHaveTextContent('48')
     expect(row.querySelector('td[data-label="Reserved"]')).toHaveTextContent('1')
     expect(row.querySelector('td[data-label="Available"]')).toHaveTextContent('47')

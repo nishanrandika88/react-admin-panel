@@ -33,15 +33,6 @@ export function StockItemPicker({ value, onChange, tables, hideKind }: { value: 
           <option value="">Choose…</option>{sorted(tables.packing_items, value.packing_item_id).map((r) => opt(r))}
         </Sel>
       )}
-      {value.kind === 'print' && <>
-        <Sel label="Print type" value={value.print_type_id} onChange={(v) => set({ print_type_id: v, print_size_id: '' })}>
-          <option value="">Choose…</option>{sorted(tables.print_types, value.print_type_id).filter((r) => !r.is_none).map((r) => opt(r))}
-        </Sel>
-        <Sel label="Print size" value={value.print_size_id} disabled={!value.print_type_id} onChange={(v) => set({ print_size_id: v })}>
-          <option value="">{value.print_type_id ? 'Choose…' : 'Choose a print type first'}</option>
-          {sorted(tables.print_sizes, value.print_size_id).filter((r) => r.print_type_id === value.print_type_id).map((r) => opt(r))}
-        </Sel>
-      </>}
       {value.kind === 'blank' && <>
         <Sel label="Type" value={value.variant_id} onChange={(v) => set({ variant_id: v, size_id: '' })}>
           <option value="">Choose…</option>{sorted(tables.product_variants, value.variant_id).map((r) => <option key={r.id} value={r.id}>{variantLabel(r, tables)}</option>)}

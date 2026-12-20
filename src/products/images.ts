@@ -10,10 +10,8 @@ export const IMAGE_KIND_LABEL: Record<ImageKind, string> = {
   front: 'Front', back: 'Back', print_closeup: 'Print close-up', size_chart: 'Size chart', lifestyle: 'Lifestyle', other: 'Other',
 }
 
-export type OwnerKind = 'design' | 'product' | 'variant'
-export const OWNER_COLUMN: Record<OwnerKind, 'design_id' | 'sellable_product_id' | 'sellable_variant_id'> = {
-  design: 'design_id', product: 'sellable_product_id', variant: 'sellable_variant_id',
-}
+export type OwnerKind = 'design'
+export const OWNER_COLUMN: Record<OwnerKind, 'design_id'> = { design: 'design_id' }
 
 /** A fresh, safe storage name: never derived from the uploaded file's name. Matches the database and bucket rules. */
 export const newImagePath = (kind: OwnerKind, ownerId: string, ext: string, id: string = crypto.randomUUID()): string => `${kind}/${ownerId}/${id}.${ext}`
@@ -42,7 +40,7 @@ export async function validateProductImage(file: File): Promise<ImageCheck> {
 }
 
 export interface ProductImage {
-  id: string; design_id: string | null; sellable_product_id: string | null; sellable_variant_id: string | null
+  id: string; design_id: string
   storage_path: string; mime_type: string; size_bytes: number; kind: ImageKind; alt_text: string | null; sort_order: number; is_cover: boolean
 }
 

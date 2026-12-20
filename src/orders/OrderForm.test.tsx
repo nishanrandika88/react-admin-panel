@@ -37,9 +37,10 @@ async function fillItem(n: number, size = 'z1') {
   await userEvent.selectOptions(c.getByLabelText('GSM'), 'g1')
   await userEvent.selectOptions(c.getByLabelText('Fabric'), 'f1')
   await userEvent.selectOptions(c.getByLabelText('Size'), size)
-  await userEvent.selectOptions(c.getByLabelText('Print type'), 'pt1')
-  await userEvent.selectOptions(c.getByLabelText('Print size'), 'ps1')
-  await userEvent.selectOptions(c.getByLabelText('Print location'), 'pl1')
+  await userEvent.click(c.getByRole('button', { name: 'Add a print' }))
+  await userEvent.selectOptions(c.getByLabelText('Artwork 1'), 'd1')
+  await userEvent.selectOptions(c.getByLabelText('Print size 1'), 'ps1')
+  await userEvent.selectOptions(c.getByLabelText('Location 1'), 'pl1')
 }
 
 describe('OrderForm', () => {
@@ -77,12 +78,15 @@ describe('OrderForm', () => {
     expect(c.getByLabelText('Type')).toHaveValue('')
     expect(c.getByLabelText('Size')).toBeDisabled()
     expect(c.getByLabelText('Size')).toHaveValue('')
-    await userEvent.selectOptions(c.getByLabelText('Print type'), 'pt1')
-    await userEvent.selectOptions(c.getByLabelText('Print size'), 'ps1')
-    await userEvent.selectOptions(c.getByLabelText('Print location'), 'pl1')
-    await userEvent.selectOptions(c.getByLabelText('Print type'), 'pt0')       // no print: size and location go away
-    expect(c.queryByLabelText('Print size')).not.toBeInTheDocument()
-    expect(c.queryByLabelText('Print location')).not.toBeInTheDocument()
+    await userEvent.click(c.getByRole('button', { name: 'Add a print' }))
+    expect(c.getByLabelText('Print size 1')).toBeDisabled()                     // choose the artwork first
+    await userEvent.selectOptions(c.getByLabelText('Artwork 1'), 'd1')
+    await userEvent.selectOptions(c.getByLabelText('Print size 1'), 'ps1')
+    await userEvent.selectOptions(c.getByLabelText('Location 1'), 'pl1')
+    await userEvent.selectOptions(c.getByLabelText('Print size 1'), 'ps2')      // another size: the place has to be chosen again
+    expect(c.getByLabelText('Location 1')).toHaveValue('')
+    await userEvent.click(c.getByRole('button', { name: 'Remove print 1' }))    // a plain shirt again
+    expect(c.queryByLabelText('Artwork 1')).not.toBeInTheDocument()
   })
 
   it('shows the price breakdown and live totals: subtotal, margin, courier, total', async () => {
@@ -192,7 +196,7 @@ describe('OrderForm', () => {
     expect(screen.getByLabelText('Parcel weight (kg)')).toHaveValue('1.5')
     await userEvent.click(screen.getByRole('button', { name: 'Create order' }))
     await waitFor(() => expect(onSubmit).toHaveBeenCalledTimes(2))
-    expect(onSubmit.mock.calls[1]![0]).toMatchObject({ customer_name: 'Test Customer', courier_partner_id: 'cp1', items: [{ variant_id: 'v1', size_id: 'z1', print_size_id: 'ps1', design_id: 'D-7' }] })
+    expect(onSubmit.mock.calls[1]![0]).toMatchObject({ customer_name: 'Test Customer', courier_partner_id: 'cp1', items: [{ variant_id: 'v1', size_id: 'z1', prints: [{ design_id: 'd1', print_size_id: 'ps1', print_location_id: 'pl1' }], design_id: 'D-7' }] })
   })
 
   it('edit mode: saved items keep their saved prices, are cancelled (undoable) never removed; ordered date is read-only', async () => {
@@ -255,12 +259,13 @@ describe('OrderForm', () => {
     expect(blankOrder('2026-12-12').extra_packing).toEqual([])                        // nothing without reference data
   })
 
-  it('shows what is in stock while choosing, without blocking', async () => {
-    const stock = new Map([[stockKey({ ...blankKey('blank'), variant_id: 'v1', color_id: 'c1', gsm_id: 'g1', fabric_id: 'f1', size_id: 'z1' }), 0], [stockKey({ ...blankKey('print'), print_type_id: 'pt1', print_size_id: 'ps1' }), 5]])
+  it('warns when something is not in stock while choosing, without blocking', async () => {
+    const stock = new Map([[stockKey({ ...blankKey('blank'), variant_id: 'v1', color_id: 'c1', gsm_id: 'g1', fabric_id: 'f1', size_id: 'z1' }), 0], ['transfer:d1:ps1', 5]])
     render(<OrderForm mode="create" defaults={blankOrder('2026-12-12')} tables={tables} marginPercent={30} today="2026-12-12" currency={{ code: 'LKR', digits: 2 }} stock={stock} onSubmit={async () => {}} onCancel={() => {}} />)
     await fillItem(1)
-    expect(within(card(1)).getByText(/In stock: garment 0 · print 5/)).toBeInTheDocument()
-    expect(within(card(1)).getByText(/garment is out of stock. You can still save the order/)).toBeInTheDocument()
+    expect(screen.getByText(/Not enough in stock for: the blank shirt \(need 1, 0 available\)/)).toBeInTheDocument()
+    expect(screen.getByText(/You can still save the order/)).toBeInTheDocument()
+    expect(screen.queryByText(/Artwork One prints/)).not.toBeInTheDocument()       // 5 prints are in stock
   })
 
   it('locks the item cards on a Ready/Dispatched order but not the order details', () => {

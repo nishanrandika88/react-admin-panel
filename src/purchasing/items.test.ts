@@ -25,6 +25,6 @@ describe('purchasable item shape', () => {
   it('describes items in words', () => {
     const t = { packing_items: [{ id: 'k', name: 'Ziplock bag' }], print_sizes: [{ id: 'p', name: 'A4' }] }
     expect(describeShape({ ...emptyShape('packing'), packing_item_id: 'k' }, t, [])).toBe('Ziplock bag')
-    expect(describeShape({ ...emptyShape('transfer'), design_id: 'd', print_size_id: 'p' }, t, [{ id: 'd', name: 'Sunset' }])).toBe('Transfer · Sunset · A4')
+    expect(describeShape({ ...emptyShape('transfer'), design_id: 'd', print_size_id: 'p' }, t, [{ id: 'd', name: 'Sunset' }])).toBe('Prints · Sunset · A4')
   })
 })

@@ -57,7 +57,8 @@ export function OrderDetailPage() {
     ? <>{colorName(it.color_id)} · {it.size_label}</>
     : <>{colorName(it.color_id)} · {nameOf('sizes', it.size_id, 'label')} · {nameOf('gsm_options', it.gsm_id, 'label')} GSM · {nameOf('fabrics', it.fabric_id)}</>
   const printLine = (it: (typeof items)[number]) => it.style_id ? null
-    : <div className="muted">Print: {nameOf('print_types', it.print_type_id)}{it.print_size_id ? ` · ${nameOf('print_sizes', it.print_size_id)}` : ''}{it.print_location_id ? ` · ${nameOf('print_locations', it.print_location_id)}` : ''}</div>
+    : <div className="muted">{(it.prints ?? []).length === 0 ? 'No print'
+        : `Prints: ${it.prints.map((p) => `${p.design_name} · ${nameOf('print_sizes', p.print_size_id)} · ${nameOf('print_locations', p.print_location_id)}`).join('; ')}`}</div>
   const jobOf = (itemId: string) => production.data?.jobs.find((j) => j.order_item_id === itemId)
   const returnsOf = (returns.data?.returns ?? []).filter((r) => r.order_id === o.id)
   const activeCount = items.filter((i) => i.status !== 'cancelled').length

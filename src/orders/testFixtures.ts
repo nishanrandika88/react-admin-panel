@@ -15,7 +15,8 @@ export const tables: Tables = {
   sizes: [r('z1', { variant_id: 'v1', label: 'M' }), r('z2', { variant_id: 'v1', label: 'L' }), r('z3', { variant_id: 'v2', label: 'S' })],
   print_types: [r('pt0', { name: 'No print', is_none: true }), r('pt1', { name: 'Print One', is_none: false })],
   print_sizes: [r('ps1', { print_type_id: 'pt1', name: 'Small' }), r('ps2', { print_type_id: 'pt1', name: 'Large' })],
-  print_locations: [r('pl1', { print_size_id: 'ps1', name: 'Front' })],
+  print_locations: [r('pl1', { print_size_id: 'ps1', name: 'Front' }), r('pl2', { print_size_id: 'ps1', name: 'Back' })],
+  designs: [r('d1', { name: 'Artwork One', print_type_id: 'pt1' })],
   packing_items: [r('k1', { name: 'Bag', unit_price_minor: 1000, per_order: false, add_by_default: false }), r('k2', { name: 'Tag', unit_price_minor: null, per_order: false, add_by_default: false }),
     r('k3', { name: 'Courier bag', unit_price_minor: 1000, per_order: true, add_by_default: true }), r('k4', { name: 'Label', unit_price_minor: null, per_order: true, add_by_default: false })],
   tshirt_prices: [{ id: 'tp1', variant_id: 'v1', color_id: 'c1', gsm_id: 'g1', fabric_id: 'f1', size_id: 'z1', price_minor: 200000, archived_at: null }],
@@ -28,7 +29,7 @@ export const tables: Tables = {
 
 export const item = (o: Partial<ItemFormValues> = {}): ItemFormValues => ({
   category_id: '', product_id: 'p1', variant_id: 'v1', color_id: 'c1', gsm_id: 'g1', fabric_id: 'f1', importer_id: '', size_id: 'z1',
-  print_type_id: 'pt1', print_size_id: 'ps1', print_location_id: 'pl1', packing: [{ packing_item_id: 'k1', quantity: '2' }],
+  prints: [{ design_id: 'd1', print_size_id: 'ps1', print_location_id: 'pl1' }], packing: [{ packing_item_id: 'k1', quantity: '2' }],
   tshirt_manual: '', print_manual: '', packaging_manual: '', manual_reason: '', design_source: 'custom', design_option: '', design_id: '', ...o,
 })
 

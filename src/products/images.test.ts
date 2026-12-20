@@ -22,10 +22,10 @@ describe('image helpers', () => {
   it('builds a storage name from ids only (never the file name)', () => {
     const id = '11111111-1111-4111-8111-111111111111'
     expect(newImagePath('design', id, 'jpg', id)).toBe(`design/${id}/${id}.jpg`)
-    expect(newImagePath('variant', id, 'webp')).toMatch(/^variant\/[0-9a-f-]{36}\/[0-9a-f-]{36}\.webp$/)
+    expect(newImagePath('design', id, 'webp')).toMatch(/^design\/[0-9a-f-]{36}\/[0-9a-f-]{36}\.webp$/)
   })
   it('lists one owner\'s images in order and moves ids within bounds', () => {
-    const img = (id: string, sort: number, owner = 'd1') => ({ id, design_id: owner, sellable_product_id: null, sellable_variant_id: null, sort_order: sort }) as unknown as ProductImage
+    const img = (id: string, sort: number, owner = 'd1') => ({ id, design_id: owner, sort_order: sort }) as unknown as ProductImage
     expect(imagesFor([img('b', 1), img('a', 0), img('z', 0, 'd2')], 'design', 'd1').map((i) => i.id)).toEqual(['a', 'b'])
     expect(moveId(['a', 'b', 'c'], 'b', -1)).toEqual(['b', 'a', 'c'])
     expect(moveId(['a', 'b', 'c'], 'a', -1)).toEqual(['a', 'b', 'c'])

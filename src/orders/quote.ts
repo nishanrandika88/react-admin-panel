@@ -17,7 +17,7 @@ const live = <T,>(rows: Row[] | undefined) => (rows ?? []).filter((r) => !r.arch
 
 /** What decides an item's price. If this is unchanged from the saved item, the saved snapshot is kept. */
 export function priceKey(v: ItemFormValues): string {
-  return JSON.stringify([v.variant_id, v.color_id, v.gsm_id, v.fabric_id, v.size_id, v.print_type_id, v.print_size_id,
+  return JSON.stringify([v.variant_id, v.color_id, v.gsm_id, v.fabric_id, v.size_id, v.prints.map((p) => [p.design_id, p.print_size_id, p.print_location_id]),
     [...v.packing].filter((p) => p.packing_item_id).map((p) => [p.packing_item_id, Number(p.quantity)]).sort(),
     v.tshirt_manual, v.print_manual, v.packaging_manual])
 }
@@ -39,17 +39,25 @@ export function quoteItem(v: ItemFormValues, t: Tables, digits: number): ItemQuo
     else { const m = manual(v.tshirt_manual); tshirt = m === null ? { state: 'missing', minor: null, message: r.message } : { state: 'manual', minor: m, message: r.message } }
   }
 
-  // print
-  let print: Part = INCOMPLETE
-  if (v.print_type_id) {
+  // prints: one price per print (artwork's technique + print size); no prints = no print price
+  let print: Part = { state: 'catalog', minor: 0 }
+  if (v.prints.length > 0) {
     const types = (t.print_types ?? []) as unknown as PrintTypeRow[]
-    const isNone = types.find((x) => x.id === v.print_type_id)?.is_none
-    if (isNone) print = { state: 'catalog', minor: 0 }
-    else if (v.print_size_id) {
-      const r = printPrice(types, live<PrintPriceRow>(t.print_prices), v.print_type_id, v.print_size_id)
-      if (r.status === 'ok') print = { state: 'catalog', minor: r.priceMinor }
-      else { const m = manual(v.print_manual); print = m === null ? { state: 'missing', minor: null, message: r.message } : { state: 'manual', minor: m, message: r.message } }
+    const designs = t.designs ?? []
+    let total = 0, unpriced = 0, incomplete = false, message: string | undefined
+    for (const p of v.prints) {
+      const typeId = String(designs.find((d) => d.id === p.design_id)?.print_type_id ?? '')
+      if (!typeId || !p.print_size_id) { incomplete = true; continue }
+      const r = printPrice(types, live<PrintPriceRow>(t.print_prices), typeId, p.print_size_id)
+      if (r.status === 'ok') total += r.priceMinor
+      else { unpriced += 1; message = r.message }
     }
+    if (incomplete) print = INCOMPLETE
+    else if (unpriced > 0) {
+      const m = manual(v.print_manual)
+      print = m === null ? { state: 'missing', minor: null, message: unpriced === v.prints.length && v.prints.length === 1 ? message : `${unpriced} of the prints have no price in the Price list.` }
+        : { state: 'manual', minor: m, message: `${unpriced} of the prints have no price in the Price list.` }
+    } else print = { state: 'catalog', minor: total }
   }
 
   // packaging (no lines = 0)

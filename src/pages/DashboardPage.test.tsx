@@ -89,7 +89,6 @@ describe('DashboardPage', () => {
     expect(link).toHaveTextContent('Bag')
     expect(link).toHaveTextContent('Tag')
     expect(screen.getByRole('link', { name: 'Blank garments: 0. Open the list.' })).toHaveAttribute('href', '/inventory?kind=blank&low=1')
-    expect(screen.getByRole('link', { name: 'Print work: 0. Open the list.' })).toHaveTextContent('Nothing low')
   })
 
   it('empty states: no orders, no stock', async () => {

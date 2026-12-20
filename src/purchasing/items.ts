@@ -2,7 +2,7 @@ import type { Row } from '../reference/api'
 import { variantLabel } from '../reference/config'
 
 export type PurchaseKind = 'blank' | 'transfer' | 'packing'
-export const PURCHASE_KIND_LABEL: Record<PurchaseKind, string> = { blank: 'Blank garment', transfer: 'Print transfer (by design)', packing: 'Packing item' }
+export const PURCHASE_KIND_LABEL: Record<PurchaseKind, string> = { blank: 'Blank garment', transfer: 'Prints (by artwork and size)', packing: 'Packing item' }
 
 /** One thing you can buy. Same fields as the database's purchasable-item shape. '' = not chosen yet. */
 export interface ItemShape {
@@ -44,7 +44,7 @@ const nm = (rows: Row[] | undefined, id: string, f = 'name') => String(rows?.fin
 
 export function describeShape(s: ItemShape, t: Record<string, Row[]>, designs: { id: string; name: string }[]): string {
   if (s.kind === 'packing') return nm(t.packing_items, s.packing_item_id)
-  if (s.kind === 'transfer') return `Transfer · ${designs.find((d) => d.id === s.design_id)?.name ?? '?'} · ${nm(t.print_sizes, s.print_size_id)}`
+  if (s.kind === 'transfer') return `Prints · ${designs.find((d) => d.id === s.design_id)?.name ?? '?'} · ${nm(t.print_sizes, s.print_size_id)}`
   const v = t.product_variants?.find((x) => x.id === s.variant_id)
   return `${v ? variantLabel(v, t) : '?'} · ${nm(t.colors, s.color_id)} · ${nm(t.gsm_options, s.gsm_id, 'label')} GSM · ${nm(t.fabrics, s.fabric_id)} · ${nm(t.sizes, s.size_id, 'label')}`
 }

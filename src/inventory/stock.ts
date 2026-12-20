@@ -1,9 +1,9 @@
 import type { Row } from '../reference/api'
 
-export type Kind = 'blank' | 'print' | 'packing'
-export const KIND_LABEL: Record<Kind, string> = { blank: 'Blank garments', print: 'Print work', packing: 'Packing items' }
+export type Kind = 'blank' | 'packing'
+export const KIND_LABEL: Record<Kind, string> = { blank: 'Blank garments', packing: 'Packing items' }
 
-/** What identifies one stock line. Blank = the t-shirt price key; print = print type + size; packing = the item. */
+/** What identifies one stock line. Blank = the t-shirt price key; packing = the item. (Print stock is kept per artwork and print size: see print transfers.) */
 export interface StockKey {
   kind: Kind
   variant_id: string; color_id: string; gsm_id: string; fabric_id: string; size_id: string
@@ -14,14 +14,13 @@ export const blankKey = (kind: Kind = 'packing'): StockKey => ({ kind, variant_i
 
 /** Same text as the database's stock_key(), so alerts and levels line up even for items with no movements yet. */
 export function stockKey(k: StockKey): string {
-  const blank = k.kind === 'blank', print = k.kind === 'print', pack = k.kind === 'packing'
+  const blank = k.kind === 'blank', pack = k.kind === 'packing'
   return [k.kind, blank ? k.variant_id : '', blank ? k.color_id : '', blank ? k.gsm_id : '', blank ? k.fabric_id : '', blank ? k.size_id : '',
-    print ? k.print_type_id : '', print ? k.print_size_id : '', pack ? k.packing_item_id : ''].join(':')
+    '', '', pack ? k.packing_item_id : ''].join(':')
 }
 
 export function keyComplete(k: StockKey): boolean {
   if (k.kind === 'blank') return !!(k.variant_id && k.color_id && k.gsm_id && k.fabric_id && k.size_id)
-  if (k.kind === 'print') return !!(k.print_type_id && k.print_size_id)
   return !!k.packing_item_id
 }
 
@@ -36,7 +35,6 @@ const nm = (t: Tables, table: string, id: string, f = 'name') => String(t[table]
 
 export function describeKey(k: StockKey, t: Tables): string {
   if (k.kind === 'packing') return nm(t, 'packing_items', k.packing_item_id)
-  if (k.kind === 'print') return `${nm(t, 'print_types', k.print_type_id)} › ${nm(t, 'print_sizes', k.print_size_id)}`
   const v = t.product_variants?.find((x) => x.id === k.variant_id)
   return `${nm(t, 'products', String(v?.product_id ?? ''))} › ${String(v?.name ?? '?')} · ${nm(t, 'colors', k.color_id)} · ${nm(t, 'gsm_options', k.gsm_id, 'label')} GSM · ${nm(t, 'fabrics', k.fabric_id)} · ${nm(t, 'sizes', k.size_id, 'label')}`
 }
@@ -44,7 +42,6 @@ export function describeKey(k: StockKey, t: Tables): string {
 /** Column values for an insert into stock_movements (product_id follows from the product type). */
 export function keyColumns(k: StockKey, t: Tables): Record<string, unknown> {
   if (k.kind === 'packing') return { kind: 'packing', packing_item_id: k.packing_item_id }
-  if (k.kind === 'print') return { kind: 'print', print_type_id: k.print_type_id, print_size_id: k.print_size_id }
   return { kind: 'blank', product_id: t.product_variants?.find((x) => x.id === k.variant_id)?.product_id, variant_id: k.variant_id, color_id: k.color_id, gsm_id: k.gsm_id, fabric_id: k.fabric_id, size_id: k.size_id }
 }
 

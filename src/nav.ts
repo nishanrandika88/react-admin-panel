@@ -13,7 +13,7 @@ export interface NavItem {
 /** Order here is the order in the sidebar; groups appear in order of first use. */
 export const NAV_ITEMS: NavItem[] = [
   { to: '/', label: 'Dashboard', phase: 5, group: 'Overview', icon: 'dashboard' },
-  { to: '/products', label: 'Products', phase: 1, group: 'Products', icon: 'products' },
+  { to: '/products', label: 'Artworks', phase: 1, group: 'Products', icon: 'products' },
   { to: '/prices', label: 'Price list', phase: 3, group: 'Products', icon: 'prices' },
   { to: '/purchasing', label: 'Purchasing', phase: 3, group: 'Purchasing', icon: 'purchasing' },
   { to: '/inventory', label: 'Inventory', phase: 3, group: 'Stock', icon: 'inventory' },
