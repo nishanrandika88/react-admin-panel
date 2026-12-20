@@ -21,6 +21,8 @@ export function PaymentsPanel({ poId, today, digits, money }: { poId: string; to
     e.preventDefault(); setErr(null)
     const minor = parseMoney(amount, digits)
     if (minor === null || minor <= 0) return setErr('Enter an amount greater than zero.')
+    if (b && minor > b.total_minor - b.paid_minor)
+      return setErr(`That is more than is left to pay on this order. The order total is ${money(b.total_minor)} and ${money(b.paid_minor)} is already paid, so at most ${money(Math.max(0, b.total_minor - b.paid_minor))} can still be paid.`)
     try { await write.mutateAsync({ op: 'pay', purchaseId: poId, amountMinor: minor, paidOn: on, method, reference: ref, note: '', clientKey: key }); setAmount(''); setRef(''); setKey(crypto.randomUUID()) }
     catch (x) { setErr((x as Error).message) }
   }

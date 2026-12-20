@@ -45,9 +45,17 @@ describe('PaymentsPanel', () => {
   it('shows the server message when a payment is refused', async () => {
     db.rpcError = { code: '23514', message: 'That is more than is left to pay on PO-1.', hint: 'user' }
     show()
-    await userEvent.type(await screen.findByLabelText('Amount'), '99999')
+    await userEvent.type(await screen.findByLabelText('Amount'), '100')
     await userEvent.click(screen.getByRole('button', { name: 'Record payment' }))
     expect(await screen.findByRole('alert')).toHaveTextContent('more than is left to pay')
+  })
+
+  it('explains in money, before calling the server, when the amount is more than is left to pay', async () => {
+    show()
+    await userEvent.type(await screen.findByLabelText('Amount'), '6000')
+    await userEvent.click(screen.getByRole('button', { name: 'Record payment' }))
+    expect(await screen.findByRole('alert')).toHaveTextContent('The order total is LKR 8500.00 and LKR 3000.00 is already paid, so at most LKR 5500.00 can still be paid.')
+    expect(db.calls).toEqual([])
   })
 
   it('asks for a reason before reversing, then reverses', async () => {
