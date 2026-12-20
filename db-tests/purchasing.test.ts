@@ -43,6 +43,16 @@ const OPENING_ZIP = 50          // ziplock bags start with 50 in the ledger (ope
 const keys = () => ({ blankS: `blank:${R.variant}:${R.white}:${R.gsm190}:${R.cotton}:${R.S}:::`, zip: `packing::::::::${R.zip}`, transfer: `transfer:${R.design}:${R.a4}` })
 const po = async (poId: string) => one('select * from public.purchase_orders where id=$1', [poId])
 
+describe('remembering supplier codes and costs', () => {
+  it('placing an order saves the supplier code and cost for each item, and a later order updates them', async () => {
+    const a = await create([blank(R.S!, 10, 80000), packing(100, 500)]); await place(a)
+    const saved = (await db.query<Row>('select kind, supplier_code, unit_cost_minor from public.supplier_items order by kind')).rows
+    expect(saved.map((x) => [x.kind, x.supplier_code, Number(x.unit_cost_minor)])).toEqual([['blank', 'WS-TEE-1', 80000], ['packing', null, 500]])
+    const b = await create([blank(R.S!, 5, 85000)]); await place(b)
+    expect((await db.query<Row>("select unit_cost_minor from public.supplier_items where kind='blank'")).rows.map((x) => Number(x.unit_cost_minor))).toEqual([85000])   // updated, not duplicated
+  })
+})
+
 describe('supplier items', () => {
   const item = (o: Row = {}) => ({ supplier_id: R.supplier, kind: 'packing', packing_item_id: R.zip, supplier_code: 'ZB-1', unit_cost_minor: 450, ...o })
   const add = (by: string, o: Row = {}) => { const v = item(o); const cols = Object.keys(v); return as(by, `insert into public.supplier_items (${cols.join(',')}) values (${cols.map((_, i) => `$${i + 1}`).join(',')}) returning id`, Object.values(v)) }

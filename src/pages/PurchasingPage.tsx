@@ -11,10 +11,10 @@ import { useCatalog } from '../products/api'
 import { usePurchasing, usePurchasingWrite, type LineInput, type PurchaseLine, type PurchaseOrder } from '../purchasing/api'
 import { PaymentsPanel } from '../purchasing/PaymentsPanel'
 import { ItemShapePicker } from '../purchasing/ItemShapePicker'
-import { describeShape, emptyShape, PO_STATUS_LABEL, shapeComplete, shapeFromRow, shapeKey, shapeToDb, type ItemShape } from '../purchasing/items'
+import { describeShape, emptyShape, PO_STATUS_LABEL, shapeComplete, shapeFromRow, shapeKey, type ItemShape } from '../purchasing/items'
 import { useReference, type RefData, type Row } from '../reference/api'
 
-type View = { kind: 'list' } | { kind: 'new' } | { kind: 'edit' | 'detail'; id: string } | { kind: 'items' }
+type View = { kind: 'list' } | { kind: 'new' } | { kind: 'edit' | 'detail'; id: string }
 const STATUSES = ['all', 'draft', 'ordered', 'partly_received', 'received', 'cancelled'] as const
 
 interface Ctx { data: RefData; designs: { id: string; name: string; archived_at: string | null; code: string; description: string | null; print_type_id: string | null }[]; items: Row[]; money: (n: number) => string; digits: number }
@@ -209,60 +209,6 @@ function PoDetail({ ctx, po, lines, receipts, isAdmin, today, go }: { ctx: Ctx; 
   )
 }
 
-// ------------------------------------------------------------------ supplier items
-function SupplierItems({ ctx }: { ctx: Ctx }) {
-  const w = usePurchasingWrite()
-  const [supplier, setSupplier] = useState('')
-  const [shape, setShape] = useState<ItemShape>(emptyShape('packing'))
-  const [code, setCode] = useState('')
-  const [cost, setCost] = useState('')
-  const [err, setErr] = useState<string | null>(null)
-  const t = ctx.data.tables
-  const add = async (e: FormEvent) => {
-    e.preventDefault(); setErr(null)
-    if (!supplier) return setErr('Choose the supplier.')
-    if (!shapeComplete(shape)) return setErr('Choose every field for the item.')
-    const c = cost.trim() === '' ? null : parseMoney(cost, ctx.digits)
-    if (cost.trim() !== '' && c === null) return setErr('Enter the cost as 0 or more, e.g. 150.00.')
-    try {
-      await w.mutateAsync({ op: 'supplier_item', id: null, values: { supplier_id: supplier, ...shapeToDb(shape), supplier_code: code.trim() || null, unit_cost_minor: c } })
-      setCode(''); setCost(''); setShape(emptyShape(shape.kind))
-    } catch (x) { setErr((x as Error).message) }
-  }
-  const live = ctx.items.filter((i) => !i.archived_at)
-  return (
-    <div className="stack">
-      <form className="card stack" onSubmit={add} aria-label="Add supplier item" noValidate>
-        <h3>Add a supplier item <InfoTip label="About supplier items">Remember the supplier's own code and your last agreed cost. They fill in automatically on new purchase orders.</InfoTip></h3>
-        <div className="field"><label htmlFor="si-sup">Supplier</label>
-          <select id="si-sup" value={supplier} onChange={(e) => setSupplier(e.target.value)}><option value="">Choose…</option>{(t.suppliers ?? []).filter((s) => !s.archived_at).map((s) => <option key={String(s.id)} value={String(s.id)}>{String(s.name)}</option>)}</select></div>
-        <ItemShapePicker value={shape} onChange={setShape} tables={t} designs={ctx.designs} />
-        <div className="form-grid form-grid--3">
-          <div className="field"><label htmlFor="si-code">Supplier code</label><input id="si-code" value={code} maxLength={60} onChange={(e) => setCode(e.target.value)} /></div>
-          <div className="field"><label htmlFor="si-cost">{`Agreed cost per unit (${ctx.data.settings.currency_code})`}</label><input id="si-cost" inputMode="decimal" value={cost} onChange={(e) => setCost(e.target.value)} /></div>
-        </div>
-        <Err msg={err} />
-        <div><button type="submit" className="btn btn--primary" disabled={w.isPending}>Save supplier item</button></div>
-      </form>
-      {live.length === 0 ? <EmptyState title="No supplier items yet">Add the codes and costs you use often, to save typing on purchase orders.</EmptyState> : (
-        <TableCard title="Supplier items">
-          <table>
-            <thead><tr><th>Supplier</th><th>Item</th><th>Code</th><th>Cost</th><th /></tr></thead>
-            <tbody>{live.map((i) => (
-              <tr key={String(i.id)}>
-                <td data-label="Supplier">{supplierName(ctx, String(i.supplier_id))}</td>
-                <td data-label="Item">{describeShape(shapeFromRow(i), t, ctx.designs)}</td>
-                <td data-label="Code">{String(i.supplier_code ?? '—')}</td>
-                <td data-label="Cost">{i.unit_cost_minor == null ? '—' : ctx.money(Number(i.unit_cost_minor))}</td>
-                <td><button type="button" className="btn" onClick={() => void w.mutateAsync({ op: 'supplier_item', id: String(i.id), values: { archived_at: new Date().toISOString() } }).catch((x: Error) => setErr(x.message))}>Remove</button></td>
-              </tr>))}</tbody>
-          </table>
-        </TableCard>
-      )}
-    </div>
-  )
-}
-
 // ------------------------------------------------------------------ page
 export function PurchasingPage() {
   const isAdmin = useIsAdmin()
@@ -283,15 +229,9 @@ export function PurchasingPage() {
   return (
     <>
       <div className="page-head">
-        <h1>Purchasing <InfoTip label="About purchasing">A purchase order is a plan: it does not add stock. Stock goes up only when you record goods received. Quantities still to arrive show as inbound under Inventory → Availability.</InfoTip></h1>
+        <h1>Purchasing <InfoTip label="About purchasing">A purchase order is a plan: it does not add stock. The supplier's code and cost are remembered when you place it. Stock goes up only when you record goods received. Quantities still to arrive show as inbound under Inventory → Availability.</InfoTip></h1>
         {isAdmin && view.kind === 'list' && <button type="button" className="btn btn--primary" onClick={() => setView({ kind: 'new' })}><Plus size={16} aria-hidden="true" /> New purchase order</button>}
       </div>
-      <nav aria-label="Purchasing sections"><ul className="tabs">
-        <li><button type="button" className="btn" aria-pressed={view.kind !== 'items'} onClick={() => setView({ kind: 'list' })}>Purchase orders</button></li>
-        {isAdmin && <li><button type="button" className="btn" aria-pressed={view.kind === 'items'} onClick={() => setView({ kind: 'items' })}>Supplier items</button></li>}
-      </ul></nav>
-
-      {view.kind === 'items' && <SupplierItems ctx={ctx} />}
       {view.kind === 'new' && <PoEditor ctx={ctx} po={null} lines={[]} onDone={(id) => setView(id ? { kind: 'detail', id } : { kind: 'list' })} />}
       {view.kind === 'edit' && current && <PoEditor ctx={ctx} po={current} lines={linesOf(current.id)} onDone={(id) => setView(id ? { kind: 'detail', id } : { kind: 'list' })} />}
       {view.kind === 'detail' && current && (
