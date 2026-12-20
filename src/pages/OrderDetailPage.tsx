@@ -30,6 +30,7 @@ export function OrderDetailPage() {
   const action = useOrderAction(id ?? '')
   const returns = useReturns()
   const [error, setError] = useState<string | null>(null)
+  const [tracking, setTracking] = useState<string | null>(null)   // typed in the dispatch step; saved together with the move to Dispatched
   const [cancelling, setCancelling] = useState(false)
   const [reason, setReason] = useState('')
 
@@ -176,14 +177,22 @@ export function OrderDetailPage() {
             dispatched: 'When the customer has it (and COD cash is collected), mark it Completed.',
           } as Record<string, string>)[o.status] ?? ''}</p>
           {moves.map((to) => {
-            const why = transitionBlockers(o, items, to)
+            const why = transitionBlockers(to === 'dispatched' ? { ...o, tracking_number: tracking ?? o.tracking_number } : o, items, to)
             return (
-              <div key={to} className="action-row">
+              <div key={to} className={to === 'dispatched' ? 'stack' : 'action-row'}>
+                {to === 'dispatched' && (
+                  <div className="field field--narrow">
+                    <label htmlFor="dispatch-tracking">{TRACKING_LABEL}</label>
+                    <input id="dispatch-tracking" value={tracking ?? o.tracking_number ?? ''} maxLength={120} onChange={(e) => setTracking(e.target.value)} />
+                  </div>
+                )}
+                <div className="action-row">
                 <button type="button" className="btn btn--primary" disabled={why.length > 0 || action.isPending} aria-describedby={why.length ? `why-${to}` : undefined}
-                  onClick={() => void run({ kind: 'status', status: to })}>
+                  onClick={() => void run({ kind: 'status', status: to, ...(to === 'dispatched' ? { trackingNumber: tracking ?? o.tracking_number ?? '' } : {}) })}>
                   {to === 'new' ? 'Move back to New to change items' : `Mark as ${ORDER_STATUS_LABEL[to]}`}
                 </button>
                 {why.length > 0 && <span id={`why-${to}`} className="muted">{why[0]}</span>}
+                </div>
               </div>
             )
           })}

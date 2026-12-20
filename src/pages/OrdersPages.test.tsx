@@ -215,6 +215,17 @@ describe('OrderDetailPage', () => {
     expect(screen.queryByRole('button', { name: /item 2/ })).not.toBeInTheDocument()
   })
 
+  it('dispatching asks for the tracking number in the same step and saves it with the move', async () => {
+    detail({ status: 'ready', payment_status: 'paid' }, [item(1, 'done')])
+    const go = await screen.findByRole('button', { name: 'Mark as Dispatched' })
+    expect(go).toBeDisabled()
+    expect(screen.getByText(/Enter the courier tracking/)).toBeInTheDocument()
+    await userEvent.type(screen.getByLabelText('Courier tracking / consignment no.'), ' CN-1001 ')
+    expect(go).toBeEnabled()
+    await userEvent.click(go)
+    await waitFor(() => expect(db.updates).toEqual([{ table: 'orders', values: { status: 'dispatched', tracking_number: 'CN-1001' } }]))
+  })
+
   it('cancelling an order needs a reason and sends it with the status change', async () => {
     detail()
     await userEvent.click(await screen.findByRole('button', { name: 'Cancel this order…' }))

@@ -120,7 +120,7 @@ export function useSaveOrder() {
 }
 
 export type OrderPatch =
-  | { kind: 'status'; status: OrderStatus; cancelReason?: string }
+  | { kind: 'status'; status: OrderStatus; cancelReason?: string; trackingNumber?: string }
   | { kind: 'cod'; collected: boolean }
   | { kind: 'item'; itemId: string; status: ItemStatus }
 
@@ -134,7 +134,7 @@ export function useOrderAction(orderId: string) {
         ? await db.from('order_items').update({ status: p.status }).eq('id', p.itemId).eq('order_id', orderId).select('id')
         : await db.from('orders').update(
             p.kind === 'cod' ? { cod_collected_at: p.collected ? new Date().toISOString() : null }
-              : { status: p.status, ...(p.cancelReason ? { cancel_reason: p.cancelReason.trim() } : {}) },
+              : { status: p.status, ...(p.cancelReason ? { cancel_reason: p.cancelReason.trim() } : {}), ...(p.trackingNumber !== undefined ? { tracking_number: p.trackingNumber.trim() } : {}) },
           ).eq('id', orderId).select('id')
       if (res.error) fail(res.error)
       if (!res.data?.length) fail({ code: '42501' })
