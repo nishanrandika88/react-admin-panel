@@ -25,9 +25,10 @@ beforeEach(async () => {
   const variant = await one<{ id: string; product_id: string }>("select id, product_id from public.product_variants where name='oversize'")
   const dtf = await idOf('print_types', 'name', 'DTF')
   const a4 = (await one<{ id: string }>('select id from public.print_sizes where print_type_id=$1 and name=$2', [dtf, 'A4'])).id
+  const design = (await db.query<{ id: string }>("insert into public.designs (name, print_type_id) values ('Test Artwork', $1) returning id", [dtf])).rows[0]!.id
   R = {
     product: variant.product_id, variant: variant.id, white: await idOf('colors', 'name', 'White'), gsm190: await idOf('gsm_options', 'label', '190'),
-    cotton: await idOf('fabrics', 'name', 'cotton'), S: await idOf('sizes', 'label', 'S'), dtf, a4, none: await idOf('print_types', 'name', 'no print'),
+    cotton: await idOf('fabrics', 'name', 'cotton'), S: await idOf('sizes', 'label', 'S'), dtf, a4, design, none: await idOf('print_types', 'name', 'no print'),
     loc: (await one<{ id: string }>("select id from public.print_locations where print_size_id=$1 and name='left chest'", [a4])).id,
     fadar: await idOf('courier_partners', 'name', 'FADAR'), domestic: await idOf('courier_lanes', 'name', 'domestic'), colombo: await idOf('courier_categories', 'name', 'Colombo 1-15'),
     zip: await idOf('packing_items', 'name', 'ziplock bag'), tag: await idOf('packing_items', 'name', 'cloth tag'), cbag: await idOf('packing_items', 'name', 'courier bag'),
@@ -61,7 +62,7 @@ const level = async (key: Row) => {
 const order = (o: Row = {}) => ({ customer_name: 'Test Customer', address: '1 Placeholder Rd', contact_number: '+94 71 234 5678', payment_type: 'paid',
   courier_partner_id: R.fadar, courier_lane_id: R.domestic, courier_category_id: R.colombo, weight_kg: 1, ...o })
 const item = (o: Row = {}) => ({ product_id: R.product, variant_id: R.variant, color_id: R.white, gsm_id: R.gsm190, fabric_id: R.cotton, size_id: R.S,
-  print_type_id: R.dtf, print_size_id: R.a4, print_location_id: R.loc, design_source: 'custom', ...o })
+  prints: [{ design_id: R.design, print_size_id: R.a4, print_location_id: R.loc }], design_source: 'custom', ...o })
 async function save(user: string, o: unknown, items: unknown[], orderId: string | null = null) {
   return asUser(db, user, async () =>
     (await db.query<{ save_order: string }>('select public.save_order($1,$2::jsonb,$3::jsonb,null) as save_order', [orderId, JSON.stringify(o), JSON.stringify(items)])).rows[0]!.save_order)
@@ -74,13 +75,11 @@ describe('stock ledger', () => {
     expect(Object.fromEntries(r.rows.map((x) => [x.name, n(x.q)]))).toEqual({ 'cloth tag': 2, 'courier bag': 20, 'tag code': 10, 'ziplock bag': 50 })
     await fails(db.query('select stock_qty from public.packing_items'), /stock_qty/)
   })
-  it('staff can receive stock for blanks, prints and packing; levels add up', async () => {
+  it('staff can receive stock for blanks and packing; levels add up', async () => {
     await move(staff, 'receipt', blank(), 10, { supplier_id: R.sup, unit_cost_minor: 90000 })
     await move(staff, 'receipt', blank(), 5, { unit_cost_minor: 95000 })
-    await move(staff, 'receipt', print(), 20, { supplier_id: R.sup })
     await move(staff, 'receipt', packing(), 100, { unit_cost_minor: 150 })
     expect(n((await level(blank()))!.on_hand)).toBe(15)
-    expect(n((await level(print()))!.on_hand)).toBe(20)
     expect(n((await level(packing()))!.on_hand)).toBe(150)         // 50 opening + 100
     expect(n((await level(packing()))!.received)).toBe(100)
   })
@@ -109,8 +108,7 @@ describe('stock ledger', () => {
   it('rejects a wrong key shape, mismatched choices, "no print", inactive items and future dates', async () => {
     await fails(move(staff, 'receipt', { kind: 'blank', packing_item_id: R.zip }, 1))
     await fails(move(staff, 'receipt', { ...packing(), size_id: R.S }, 1))
-    await fails(move(staff, 'receipt', print({ print_type_id: R.none }), 1))
-    await fails(move(staff, 'receipt', print({ print_size_id: (await one('select id from public.print_sizes where print_type_id<>$1 limit 1', [R.dtf])).id }), 1))
+    await fails(move(staff, 'receipt', print(), 1))        // "Print work" stock no longer exists: prints are counted per artwork and size
     await db.query('update public.packing_items set archived_at=now() where id=$1', [R.tag])
     await fails(move(staff, 'receipt', packing({ packing_item_id: R.tag }), 1), /deactivated|not available/i)
     await fails(move(staff, 'receipt', packing(), 1, { moved_on: '2999-01-01' }), /future/)
@@ -135,33 +133,57 @@ describe('stock ledger', () => {
   })
 })
 
+/** stock_availability row of one line: what is on hand, set aside for open orders, and what is left to promise */
+const avail = async (stockKey: string) => (await db.query<Row>('select * from public.stock_availability where stock_key=$1', [stockKey])).rows[0]
+const blankKey = () => `blank:${R.variant}:${R.white}:${R.gsm190}:${R.cotton}:${R.S}:::`
+const packKey = (id: string) => `packing::::::::${id}`
+const printKey = () => `transfer:${R.design}:${R.a4}`
+const dispatch = async (id: string) => {
+  await db.query("update public.order_items set status='done' where order_id=$1", [id])
+  await db.query("update public.orders set tracking_number='CN1' where id=$1", [id])
+  await as(staff, "select public.verify_payment($1, 'SLIP-1')", [id])
+  for (const st of ['in_progress', 'ready', 'dispatched']) await as(staff, `update public.orders set status='${st}' where id=$1`, [id])
+}
+
 describe('orders use stock', () => {
-  it('on hand = received + adjusted - used by non-cancelled orders (blank, print, item packing, order extras)', async () => {
-    await move(staff, 'receipt', blank(), 10); await move(staff, 'receipt', print(), 10)
+  it('an order sets aside 1 blank shirt per line, 1 print per print (per artwork + size) and its packing; dispatch uses them up; cancelling gives them back', async () => {
+    await move(staff, 'receipt', blank(), 10)
+    await db.query("insert into public.transfer_movements (design_id, print_size_id, movement_type, quantity, moved_on) values ($1,$2,'receipt',10,current_date)", [R.design, R.a4])
+    const back = (await one<{ id: string }>("select id from public.print_locations where print_size_id=$1 and name='back'", [R.a4])).id
+    const two = [{ design_id: R.design, print_size_id: R.a4, print_location_id: R.loc }, { design_id: R.design, print_size_id: R.a4, print_location_id: back }]
     const id = await save(staff, order({ extra_packing: [{ packing_item_id: R.cbag, quantity: 1 }] }),
-      [item({ packing: [{ packing_item_id: R.zip, quantity: 2 }] }), item({ packing: [{ packing_item_id: R.zip, quantity: 1 }] })])
-    expect(n((await level(blank()))!.used)).toBe(2)
-    expect(n((await level(blank()))!.on_hand)).toBe(8)
-    expect(n((await level(print()))!.on_hand)).toBe(8)
-    expect(n((await level(packing()))!.on_hand)).toBe(47)                     // 50 - 3
-    expect(n((await level(packing({ packing_item_id: R.cbag })))!.on_hand)).toBe(19)   // 20 - 1 extra
+      [item({ prints: two, packing: [{ packing_item_id: R.zip, quantity: 2 }] }), item({ packing: [{ packing_item_id: R.zip, quantity: 1 }] })])
+    // stock on hand does not move yet; it is set aside
+    expect(n((await avail(blankKey()))!.on_hand)).toBe(10)
+    expect(n((await avail(blankKey()))!.reserved)).toBe(2)
+    expect(n((await avail(printKey()))!.reserved)).toBe(3)                        // 2 prints on the first shirt + 1 on the second
+    expect(n((await avail(printKey()))!.available)).toBe(7)
+    expect(n((await avail(packKey(R.zip!)))!.reserved)).toBe(3)
+    expect(n((await avail(packKey(R.cbag!)))!.reserved)).toBe(1)
     await asUser(db, staff, () => db.query("update public.orders set status='cancelled', cancel_reason='test' where id=$1", [id]))
-    expect(n((await level(blank()))!.on_hand)).toBe(10)                       // stock comes back
-    expect(n((await level(packing()))!.on_hand)).toBe(50)
-    expect(n((await level(packing({ packing_item_id: R.cbag })))!.on_hand)).toBe(20)
+    expect(n((await avail(blankKey()))!.reserved)).toBe(0)                        // given back
+    expect(n((await avail(printKey()))!.available)).toBe(10)
+    const id2 = await save(staff, order({ extra_packing: [{ packing_item_id: R.cbag, quantity: 1 }] }), [item({ packing: [{ packing_item_id: R.zip, quantity: 2 }] })])
+    await dispatch(id2)
+    expect(n((await avail(blankKey()))!.on_hand)).toBe(9)                         // used up at dispatch
+    expect(n((await avail(printKey()))!.on_hand)).toBe(9)
+    expect(n((await avail(packKey(R.zip!)))!.on_hand)).toBe(48)                    // 50 - 2
+    expect(n((await avail(packKey(R.cbag!)))!.on_hand)).toBe(19)
+    expect(n((await avail(blankKey()))!.reserved)).toBe(0)
   })
-  it('"no print" uses no print stock; a cancelled item gives its garment back', async () => {
+  it('a plain shirt (no prints) uses no print stock; a cancelled line gives its shirt back', async () => {
     await move(staff, 'receipt', blank(), 5)
-    const id = await save(staff, order(), [item({ print_type_id: R.none, print_size_id: null, print_location_id: null }), item()])
-    expect(n((await level(blank()))!.on_hand)).toBe(3)
+    const id = await save(staff, order(), [item({ prints: [] }), item()])
+    expect(n((await avail(blankKey()))!.reserved)).toBe(2)
+    expect(n((await avail(printKey()))!.reserved)).toBe(1)
     const its = (await db.query<Row>('select id from public.order_items where order_id=$1 order by line_no', [id])).rows
     await save(staff, order(), [{ id: its[1]!.id, cancel: true }], id)
-    expect(n((await level(blank()))!.on_hand)).toBe(4)
-    expect(await level(print())).toBeUndefined()
+    expect(n((await avail(blankKey()))!.reserved)).toBe(1)
+    expect(n((await avail(printKey()))!.reserved)).toBe(0)
   })
-  it('stock may go negative (shown as short), the order is not blocked', async () => {
+  it('stock may go short (shown as negative available), the order is not blocked', async () => {
     await save(staff, order(), [item()])
-    expect(n((await level(blank()))!.on_hand)).toBe(-1)
+    expect(n((await avail(blankKey()))!.available)).toBe(-1)
   })
 })
 

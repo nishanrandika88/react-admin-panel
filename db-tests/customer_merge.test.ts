@@ -23,7 +23,7 @@ const order = async (phone: string, name = 'Test Buyer', address = '1 Test Road'
   const q = async (t: string, c: string, v: string) => (await one<{ id: string }>(`select id from public.${t} where ${c}=$1 limit 1`, [v])).id
   const item = { product_id: (await one<{ product_id: string }>("select product_id from public.product_variants where name='oversize'")).product_id,
     variant_id: await id('product_variants', 'oversize'), color_id: await id('colors', 'White'), gsm_id: await q('gsm_options', 'label', '190'),
-    fabric_id: await id('fabrics', 'cotton'), size_id: await q('sizes', 'label', 'S'), print_type_id: await id('print_types', 'no print'), design_source: 'custom',
+    fabric_id: await id('fabrics', 'cotton'), size_id: await q('sizes', 'label', 'S'), prints: [], design_source: 'custom',
     tshirt_manual_minor: 100000, manual_reason: 'test' }
   const r = await db.query<{ save_order: string }>('select public.save_order(null,$1::jsonb,$2::jsonb) as save_order', [JSON.stringify(o), JSON.stringify([item])])
   return db.query<{ id: string; customer_id: string }>('select id, customer_id from public.orders where id=$1', [r.rows[0]!.save_order])

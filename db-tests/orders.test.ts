@@ -25,11 +25,12 @@ beforeEach(async () => {
   const variant = await one<{ id: string; product_id: string }>("select id, product_id from public.product_variants where name='oversize'")
   const dtf = await idOf('print_types', 'name', 'DTF')
   const a4 = (await one<{ id: string }>('select id from public.print_sizes where print_type_id=$1 and name=$2', [dtf, 'A4'])).id
+  const design = (await db.query<{ id: string }>("insert into public.designs (name, print_type_id) values ('Test Artwork', $1) returning id", [dtf])).rows[0]!.id
   R = {
     product: variant.product_id, variant: variant.id, white: await idOf('colors', 'name', 'White'), black: await idOf('colors', 'name', 'Black'),
     gsm190: await idOf('gsm_options', 'label', '190'), gsm220: await idOf('gsm_options', 'label', '220'), cotton: await idOf('fabrics', 'name', 'cotton'),
     S: await idOf('sizes', 'label', 'S'), M: await idOf('sizes', 'label', 'M'), L: await idOf('sizes', 'label', 'L'),
-    dtf, a4, none: await idOf('print_types', 'name', 'no print'),
+    dtf, a4, design, none: await idOf('print_types', 'name', 'no print'),
     loc: (await one<{ id: string }>("select id from public.print_locations where print_size_id=$1 and name='left chest'", [a4])).id,
     fadar: await idOf('courier_partners', 'name', 'FADAR'), domestic: await idOf('courier_lanes', 'name', 'domestic'), air: await idOf('courier_lanes', 'name', 'air'),
     colombo: await idOf('courier_categories', 'name', 'Colombo 1-15'), zip: await idOf('packing_items', 'name', 'ziplock bag'), tag: await idOf('packing_items', 'name', 'cloth tag'),
@@ -50,9 +51,9 @@ const orderJson = (o: Row = {}) => ({
 /** A catalog item: White oversize cotton 190gsm, size S, DTF A4 left chest. Price = 1500.00 + 500.00 = 2000.00 */
 const itemJson = (o: Row = {}) => ({
   product_id: R.product, variant_id: R.variant, color_id: R.white, gsm_id: R.gsm190, fabric_id: R.cotton, size_id: R.S,
-  print_type_id: R.dtf, print_size_id: R.a4, print_location_id: R.loc, design_source: 'custom', ...o,
+  prints: [{ design_id: R.design, print_size_id: R.a4, print_location_id: R.loc }], design_source: 'custom', ...o,
 })
-const noPrint = (o: Row = {}) => itemJson({ print_type_id: R.none, print_size_id: null, print_location_id: null, ...o })
+const noPrint = (o: Row = {}) => itemJson({ prints: [], ...o })
 
 async function save(user: string, order: unknown, items: unknown[], orderId: string | null = null, stamp: string | null = null) {
   return asUser(db, user, async () =>
@@ -151,7 +152,7 @@ describe('missing prices: clear message, then a manual price with a reason', () 
   })
   it('a manual price is refused when the catalog has one', async () => {
     await fails(create([itemJson({ tshirt_manual_minor: 1, manual_reason: 'x' })]), /catalog price now exists/)
-    await fails(create([itemJson({ print_manual_minor: 1, manual_reason: 'x' })]), /catalog price now exists/)
+    await fails(create([itemJson({ print_manual_minor: 1, manual_reason: 'x' })]), /manual print price is not allowed/)
   })
   it('missing print price', async () => {
     await db.query('update public.print_prices set archived_at=now()')
@@ -173,17 +174,42 @@ describe('missing prices: clear message, then a manual price with a reason', () 
 })
 
 describe('print rules', () => {
-  it('"no print" has no size or location; a real print needs both; location must belong to the size', async () => {
-    await fails(create([itemJson({ print_type_id: R.none })]), /No print size or location applies/)
-    await fails(create([itemJson({ print_location_id: null })]), /print size and location/)
+  it('prints: any number, each needs artwork, size and place; the place must belong to the size; one print per place', async () => {
+    await fails(create([itemJson({ prints: [{ design_id: R.design, print_size_id: R.a4 }] })]), /where every print goes/)
+    await fails(create([itemJson({ prints: [{ design_id: R.design, print_location_id: R.loc }] })]), /print size for every print/)
+    await fails(create([itemJson({ prints: [{ print_size_id: R.a4, print_location_id: R.loc }] })]), /artwork for every print/)
     const a3 = (await one<{ id: string }>("select id from public.print_sizes where print_type_id=$1 and name='A3'", [R.dtf])).id
-    await fails(create([itemJson({ print_size_id: a3 })]), /print location does not belong/)       // left chest belongs to A4, not A3
+    await fails(create([itemJson({ prints: [{ design_id: R.design, print_size_id: a3, print_location_id: R.loc }] })]), /location is not available/)       // left chest belongs to A4, not A3
     const puff = await idOf('print_types', 'name', 'puff print')
-    await fails(create([itemJson({ print_type_id: puff })]), /print size does not belong/)    // A4 of DTF is not a puff print size
+    const puffSize = (await one<{ id: string }>('select id from public.print_sizes where print_type_id=$1 limit 1', [puff])).id
+    await fails(create([itemJson({ prints: [{ design_id: R.design, print_size_id: puffSize, print_location_id: R.loc }] })]), /print size does not belong/)    // a puff size on a DTF artwork
+    const p = { design_id: R.design, print_size_id: R.a4, print_location_id: R.loc }
+    await fails(create([itemJson({ prints: [p, p] })]), /same place/)
+    await db.query('insert into public.designs (name) values ($1)', ['No technique yet'])
+    const bare = (await one<{ id: string }>("select id from public.designs where name='No technique yet'")).id
+    await fails(create([itemJson({ prints: [{ ...p, design_id: bare }] })]), /no print technique/)
+  })
+  it('two prints on one shirt are priced one by one and stored with the price each had', async () => {
+    const back = (await one<{ id: string }>("select id from public.print_locations where print_size_id=$1 and name='back'", [R.a4])).id
+    const id = await create([itemJson({ prints: [{ design_id: R.design, print_size_id: R.a4, print_location_id: R.loc }, { design_id: R.design, print_size_id: R.a4, print_location_id: back }] })])
+    const it = (await items(id))[0]!
+    expect(n(it.print_price_minor)).toBe(100000)
+    expect(n(it.price_minor)).toBe(150000 + 100000)
+    expect((it.prints as Row[]).map((x) => n(x.unit_price_minor))).toEqual([50000, 50000])
+    expect((it.prints as Row[])[0]!.design_name).toBe('Test Artwork')
+    expect((await items(await create([noPrint()])))[0]!.prints).toEqual([])
+  })
+  it('one unpriced print needs a manual print price for the print part; a priced one refuses it', async () => {
+    const a3 = (await one<{ id: string }>("select id from public.print_sizes where print_type_id=$1 and name='A3'", [R.dtf])).id
+    const a3loc = (await one<{ id: string }>('select id from public.print_locations where print_size_id=$1 limit 1', [a3])).id
+    const two = [{ design_id: R.design, print_size_id: R.a4, print_location_id: R.loc }, { design_id: R.design, print_size_id: a3, print_location_id: a3loc }]
+    await fails(create([itemJson({ prints: two })]), /No print price is set for 1 of the prints/)
+    const id = await create([itemJson({ prints: two, print_manual_minor: 120000, manual_reason: 'bulk quote' })])
+    expect(n((await items(id))[0]!.print_price_minor)).toBe(120000)
   })
   it('the location does not change the price', async () => {
     const back = (await one<{ id: string }>("select id from public.print_locations where print_size_id=$1 and name='back'", [R.a4])).id
-    const id = await create([itemJson(), itemJson({ print_location_id: back })])
+    const id = await create([itemJson(), itemJson({ prints: [{ design_id: R.design, print_size_id: R.a4, print_location_id: back }] })])
     expect((await items(id)).map((i) => n(i.price_minor))).toEqual([200000, 200000])
   })
 })

@@ -24,7 +24,7 @@ const order = async (phone: string, name = 'Test Buyer', address = '1 Test Road'
   const q = async (t: string, c: string, v: string) => (await one<{ id: string }>(`select id from public.${t} where ${c}=$1 limit 1`, [v])).id
   const item = { product_id: (await one<{ product_id: string }>("select product_id from public.product_variants where name='oversize'")).product_id,
     variant_id: await id('product_variants', 'oversize'), color_id: await id('colors', 'White'), gsm_id: await q('gsm_options', 'label', '190'),
-    fabric_id: await id('fabrics', 'cotton'), size_id: await q('sizes', 'label', 'S'), print_type_id: await id('print_types', 'no print'), design_source: 'custom',
+    fabric_id: await id('fabrics', 'cotton'), size_id: await q('sizes', 'label', 'S'), prints: [], design_source: 'custom',
     tshirt_manual_minor: 100000, manual_reason: 'test' }
   const r = await db.query<{ save_order: string }>('select public.save_order(null,$1::jsonb,$2::jsonb) as save_order', [JSON.stringify(o), JSON.stringify([item])])
   return db.query<{ id: string; customer_id: string }>('select id, customer_id from public.orders where id=$1', [r.rows[0]!.save_order])
@@ -80,35 +80,26 @@ describe('customers', () => {
   })
 })
 
-describe('designs, products and variants', () => {
+describe('artworks', () => {
   const setup = async () => {
     const dtf = (await one<{ id: string }>("select id from public.print_types where name='DTF'")).id
-    const variant = (await one<{ id: string }>("select id from public.product_variants where name='oversize'")).id
-    const color = (await one<{ id: string }>("select id from public.colors where name='White'")).id
-    const size = (await one<{ id: string }>('select id from public.sizes where variant_id=$1 limit 1', [variant])).id
     const d = await asUser(db, admin, () => db.query<{ id: string; code: string }>("insert into public.designs (name, print_type_id) values ('Sunset', $1) returning id, code", [dtf]))
-    return { dtf, variant, color, size, design: d.rows[0]! }
+    return { dtf, design: d.rows[0]! }
   }
-  it('admin builds design > product > variant; codes and SKUs are generated and immutable', async () => {
+  it('admin adds an artwork; its code is generated and immutable; it is audited', async () => {
     const s = await setup()
     expect(s.design.code).toBe('DES-0001')
-    const p = (await asUser(db, admin, () => db.query<{ id: string }>("insert into public.sellable_products (design_id, variant_id, audience, name) values ($1,$2,'unisex','Sunset oversize') returning id", [s.design.id, s.variant]))).rows[0]!
-    const v = (await asUser(db, admin, () => db.query<{ sku: string }>('insert into public.sellable_variants (sellable_product_id, variant_id, color_id, size_id) values ($1,$2,$3,$4) returning sku', [p.id, s.variant, s.color, s.size]))).rows[0]!
-    expect(v.sku).toBe('SKU-000001')
     expect(await rejected(asUser(db, admin, () => db.query("update public.designs set code='X' where true")))).toBe(true)
-    // duplicate colour+size on the same product, and a size from another product type, are refused
-    expect(await rejected(asUser(db, admin, () => db.query('insert into public.sellable_variants (sellable_product_id, variant_id, color_id, size_id) values ($1,$2,$3,$4)', [p.id, s.variant, s.color, s.size])))).toBe(true)
-    // audited
-    expect((await one("select count(*)::int n from public.audit_log where table_name='sellable_variants'")).n).toBe(1)
+    expect((await one("select count(*)::int n from public.audit_log where table_name='designs'")).n).toBe(1)
   })
-  it('staff can read but not write; "No print" cannot be a design technique; deactivated parents block new children', async () => {
-    const s = await setup()
+  it('staff can read but not write; "No print" cannot be an artwork technique; the pre-made product tables are gone', async () => {
+    await setup()
     expect((await asUser(db, staff, () => db.query('select * from public.designs'))).rows).toHaveLength(1)
     expect(await rejected(asUser(db, staff, () => db.query("insert into public.designs (name) values ('Nope')")))).toBe(true)
     const none = (await one<{ id: string }>("select id from public.print_types where is_none")).id
     expect(await rejected(asUser(db, admin, () => db.query("insert into public.designs (name, print_type_id) values ('Bare', $1)", [none])))).toBe(true)
-    await asUser(db, admin, () => db.query("update public.designs set archived_at=now() where true"))
-    expect(await rejected(asUser(db, admin, () => db.query("insert into public.sellable_products (design_id, variant_id, audience, name) values ($1,$2,'men','x')", [s.design.id, s.variant])))).toBe(true)
+    for (const t of ['sellable_products', 'sellable_variants', 'recipes', 'recipe_lines'])
+      expect((await one('select to_regclass($1) r', ['public.' + t])).r).toBeNull()
   })
 })
 

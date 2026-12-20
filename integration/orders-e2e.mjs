@@ -38,6 +38,7 @@ const noPrint = await one(staff.from('print_types').select('id').eq('is_none', t
 const a4 = await one(staff.from('print_sizes').select('id').eq('print_type_id', dtf.id).eq('name', 'A4').single())
 const a3 = await one(staff.from('print_sizes').select('id').eq('print_type_id', dtf.id).eq('name', 'A3').single())
 const front = await one(staff.from('print_locations').select('id').eq('print_size_id', a4.id).eq('name', 'front').single())
+const design = (await admin.from('designs').insert({ name: `E2E artwork ${tag}`, print_type_id: dtf.id }).select('id').single()).data
 const bag = await one(staff.from('packing_items').select('id').eq('name', 'ziplock bag').single())
 const clothTag = await one(staff.from('packing_items').select('id').eq('name', 'cloth tag').single())
 const partner = await one(staff.from('courier_partners').select('id').eq('name', 'FADAR').single())
@@ -54,12 +55,12 @@ await must(admin.from('app_settings').update({ margin_percent: 30 }).eq('id', tr
 
 const item = (o = {}) => ({
   product_id: product.id, variant_id: variant.id, color_id: white.id, gsm_id: gsm.id, fabric_id: fabric.id, size_id: sizeM.id,
-  print_type_id: dtf.id, print_size_id: a4.id, print_location_id: front.id, packing: [{ packing_item_id: bag.id, quantity: 2 }], design_source: 'custom', ...o,
+  prints: [{ design_id: design.id, print_size_id: a4.id, print_location_id: front.id }], packing: [{ packing_item_id: bag.id, quantity: 2 }], design_source: 'custom', ...o,
 })
 const order = (o = {}) => ({ customer_name: `E2E ${tag} O'Brien, Jr.`, address: '1 Placeholder Rd', contact_number: '+94 71 234 5678', payment_type: 'cod',
   courier_partner_id: partner.id, courier_lane_id: lane.id, courier_category_id: cat.id, weight_kg: 1.5, ...o })
 
-const made = await staff.rpc('save_order', { p_order_id: null, p_order: order(), p_items: [item(), item({ print_type_id: noPrint.id, print_size_id: null, print_location_id: null, packing: [] })] })
+const made = await staff.rpc('save_order', { p_order_id: null, p_order: order(), p_items: [item(), item({ prints: [], packing: [] })] })
 check('staff creates an order with 2 items via save_order', !made.error && made.data, JSON.stringify(made.error))
 const id = made.data
 const o = (await staff.from('orders').select('*').eq('id', id).single()).data
@@ -93,7 +94,7 @@ check('manual price without a reason is refused', !!noReason.error, JSON.stringi
 const manual = await staff.rpc('save_order', { p_order_id: null, p_order: order(), p_items: [item({ size_id: sizeL.id, tshirt_manual_minor: 150000, manual_reason: 'e2e quote' })] })
 check('manual price with a reason is accepted and flagged', !manual.error && (await staff.from('order_items').select('tshirt_manual_minor,price_minor').eq('order_id', manual.data).single()).data.tshirt_manual_minor === 150000, JSON.stringify(manual.error))
 check('manual price is refused where a catalog price exists', !!(await staff.rpc('save_order', { p_order_id: null, p_order: order(), p_items: [item({ tshirt_manual_minor: 1, manual_reason: 'x' })] })).error)
-const noPrintPrice = await staff.rpc('save_order', { p_order_id: null, p_order: order(), p_items: [item({ print_size_id: a3.id, print_location_id: null })] })
+const noPrintPrice = await staff.rpc('save_order', { p_order_id: null, p_order: order(), p_items: [item({ prints: [{ design_id: design.id, print_size_id: a3.id }] })] })
 check('missing print price (and location) is refused', !!noPrintPrice.error, JSON.stringify(noPrintPrice.error))
 const unpricedPack = await staff.rpc('save_order', { p_order_id: null, p_order: order(), p_items: [item({ packing: [{ packing_item_id: clothTag.id, quantity: 1 }] })] })
 check('packing item with no unit price is refused', !!unpricedPack.error && /price/i.test(unpricedPack.error.message), JSON.stringify(unpricedPack.error))

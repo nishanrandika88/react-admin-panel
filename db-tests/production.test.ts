@@ -30,28 +30,19 @@ beforeEach(async () => {
   for (const [size, minor] of [[R.S, 150000], [R.M, 160000]] as const)
     await db.query('insert into public.tshirt_prices (product_id,variant_id,color_id,gsm_id,fabric_id,size_id,price_minor) values ($1,$2,$3,$4,$5,$6,$7)', [R.product, R.variant, R.white, R.gsm190, R.cotton, size, minor])
   await db.query('insert into public.print_prices (print_type_id,print_size_id,price_minor) values ($1,$2,50000)', [R.dtf, R.a4])
-  await db.query('update public.packing_items set unit_price_minor=2000 where id=$1', [R.zip])
+  await db.query('update public.packing_items set unit_price_minor=2000 where id in ($1,$2)', [R.zip, R.bag])
 })
 
-/** design + product + (white,S) and (white,M) variants, with a recipe (not yet published) */
+/** an artwork, printed with DTF */
 async function product() {
   const d = (await as<{ id: string }>(admin, "insert into public.designs (name, print_type_id) values ('Sunset', $1) returning id", [R.dtf])).rows[0]!.id
-  const p = (await as<{ id: string }>(admin, "insert into public.sellable_products (design_id, variant_id, audience, name) values ($1,$2,'unisex','Sunset oversize') returning id", [d, R.variant])).rows[0]!.id
-  const v = async (color: string, size: string) => (await as<{ id: string }>(admin, 'insert into public.sellable_variants (sellable_product_id, variant_id, color_id, size_id) values ($1,$2,$3,$4) returning id', [p, R.variant, color, size])).rows[0]!.id
-  return { design: d, product: p, vS: await v(R.white!, R.S!), vM: await v(R.white!, R.M!) }
+  return { design: d }
 }
-const lines = (o: { blank?: boolean; transfer?: boolean; packing?: Row[] } = {}) => [
-  ...(o.blank === false ? [] : [{ input_kind: 'blank', gsm_id: R.gsm190, fabric_id: R.cotton, quantity: 1 }]),
-  ...(o.transfer === false ? [] : [{ input_kind: 'transfer', print_size_id: R.a4, quantity: 1 }]),
-  ...(o.packing ?? [{ input_kind: 'packing', packing_item_id: R.zip, quantity: 1, basis: 'per_item' }, { input_kind: 'packing', packing_item_id: R.bag, quantity: 1, basis: 'per_order' }]),
-]
-async function publish(productId: string, l: unknown[] = lines()) {
-  const rid = (await as<{ id: string }>(admin, 'insert into public.recipes (sellable_product_id) values ($1) returning id', [productId])).rows[0]!.id
-  await as(admin, 'select public.save_recipe_lines($1,$2::jsonb)', [rid, JSON.stringify(l)])
-  await as(admin, 'select public.activate_recipe($1)', [rid])
-  return rid
-}
-const orderJson = () => ({ customer_name: 'Test Customer', address: '1 Placeholder Rd', contact_number: '+94 71 234 5678', payment_type: 'paid', courier_partner_id: R.fadar, courier_lane_id: R.domestic, courier_category_id: R.colombo, weight_kg: 1 })
+/** one white S shirt with one print on the left chest and one ziplock bag */
+const shirt = (p: { design: string }) => ({ product_id: R.product, variant_id: R.variant, color_id: R.white, gsm_id: R.gsm190, fabric_id: R.cotton, size_id: R.S,
+  prints: [{ design_id: p.design, print_size_id: R.a4, print_location_id: R.loc }], packing: [{ packing_item_id: R.zip, quantity: 1 }], design_source: 'custom' })
+const orderJson = () => ({ customer_name: 'Test Customer', address: '1 Placeholder Rd', contact_number: '+94 71 234 5678', payment_type: 'paid', courier_partner_id: R.fadar, courier_lane_id: R.domestic, courier_category_id: R.colombo, weight_kg: 1,
+  extra_packing: [{ packing_item_id: R.bag, quantity: 1 }] })
 const save = (user: string, items: unknown[], orderId: string | null = null, order: Row = orderJson()) =>
   asUser(db, user, async () => (await db.query<{ save_order: string }>('select public.save_order($1,$2::jsonb,$3::jsonb)', [orderId, JSON.stringify(order), JSON.stringify(items)])).rows[0]!.save_order)
 const avail = async (key: string) => (await db.query<Row>('select on_hand, reserved, available from public.stock_availability where stock_key=$1', [key])).rows[0]
@@ -72,9 +63,9 @@ const press = (job: string) => call(staff, 'select public.finish_press($1)', [jo
 const qc = (job: string, r: string, note: string | null = null) => call(staff, 'select public.qc_result($1,$2,$3)', [job, r, note])
 const on = () => as(admin, 'select public.set_production_tracking(true)')
 async function twoShirts(prodOn = true) {
-  const p = await product(); await publish(p.product); await stock(p)
+  const p = await product(); await stock(p)
   if (prodOn) await on()
-  const oid = await save(staff, [{ sellable_variant_id: p.vS, print_location_id: R.loc }, { sellable_variant_id: p.vS, print_location_id: R.loc }])
+  const oid = await save(staff, [shirt(p), shirt(p)])
   return { p, oid, k: keysFor(p) }
 }
 
@@ -93,7 +84,7 @@ describe('switching production tracking on', () => {
     await toProgress(oid)
     expect((await jobs(oid)).map((j) => [j.status, j.attempt_no])).toEqual([['queued', 1], ['queued', 1]])
     await as(staff, "update public.orders set status='ready' where id=$1", [oid]).catch(() => null)
-    await save(staff, [{ sellable_variant_id: p.vS, print_location_id: R.loc }], oid)
+    await save(staff, [shirt(p)], oid)
     expect(await jobs(oid)).toHaveLength(3)
     expect((await db.query("select 1 from public.production_events where event='queued'")).rows).toHaveLength(3)
   })
@@ -169,7 +160,7 @@ describe('pressing consumes materials; QC decides', () => {
     const { p, oid, k } = await twoShirts(); await toProgress(oid)
     const [a] = await jobs(oid); await start(a!.id)
     await save(staff, [], oid).catch(() => null)
-    await save(staff, [{ sellable_variant_id: p.vS, print_location_id: R.loc }], oid)
+    await save(staff, [shirt(p)], oid)
     expect(await avail(k.blank)).toMatchObject({ on_hand: 9, reserved: 2 })         // 1 still reserved for item 2 + 1 for the new item; item 1 not re-reserved
   })
   it('dispatch consumes what is left (per-order inputs) and nothing twice', async () => {
