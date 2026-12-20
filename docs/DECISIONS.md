@@ -435,3 +435,9 @@ See PLAN.md/SCHEMA.md. Greenfield repo; design proposed, nothing applied.
 - **Problem.** The Stock levels tab read the older `stock_levels` view, which only counts older custom-garment order lines. Product orders are counted through reservations (reserved when the order is created, used when it is dispatched), so Stock levels showed old numbers (Black M 20 after an order took one) and History listed only deliveries and adjustments. The dashboard's low-stock list and the order form's in-stock hint use the same data and were wrong the same way.
 - **Now.** On hand, Used by orders and a new Reserved column come from the availability view, which already accounts for reservations. History also lists every use of stock by a dispatched order ("Used by order", the order number, the quantity).
 - **Not changed.** No database change, and Availability still has the print-transfer lines and the form to receive transfers. Extra packing still comes off stock when the order is created; shirts, transfers and per-item packing come off at dispatch.
+
+## Print transfers on Stock levels
+
+- **Why.** Print transfers (the ready-to-press print for one design at one size) are what product orders use up, but they were only visible on the Availability tab, so Stock levels looked as if print stock never moved. The older "Print work" line (by print type and size) is only used by the older custom-garment order lines.
+- **Now.** Stock levels has a **Print transfers** button next to Blank garments, Print work and Packing items: a read-only list with On hand, Reserved and Available. Adding transfers stays on the Availability tab ("Receive print transfers") or a purchase order.
+- **Data fix (local test data only).** Print work DTF A4 (50 received by mistake during the walkthrough) was adjusted by -50 with the reason "Entered by mistake: product orders use print transfers".

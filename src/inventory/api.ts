@@ -4,7 +4,9 @@ import { explainRefError, REF_KEY, RefError, type Row } from '../reference/api'
 
 export const STOCK_KEY = ['stock'] as const
 /** usage = stock taken by dispatched product orders (a consumed reservation), newest first */
-export interface StockData { levels: Row[]; alerts: Map<string, number>; movements: Row[]; usage: Row[] }
+export interface StockData { levels: Row[]; alerts: Map<string, number>; movements: Row[]; usage: Row[]
+  /** print transfers (kept per design), read-only here; they come from the availability view */
+  transfers: Row[] }
 
 const NUM_LEVEL = ['received', 'adjusted', 'used', 'on_hand']
 
@@ -16,7 +18,7 @@ export const useStock = () => useQuery({
       db.from('stock_levels').select('*'),
       db.from('stock_alerts').select('stock_key,min_qty'),
       db.from('stock_movements').select('*').order('created_at', { ascending: false }).limit(200),
-      db.from('stock_availability').select('stock_key,on_hand,reserved'),
+      db.from('stock_availability').select('stock_key,kind,on_hand,reserved'),
       db.from('stock_reservations').select('id,kind,stock_key,quantity,resolved_at,orders(display_id)').eq('status', 'consumed').order('resolved_at', { ascending: false }).limit(200),
     ])
     if (l.error || a.error || m.error || av.error || u.error) throw new Error('Could not load stock. Check your connection and try again.')
@@ -32,7 +34,8 @@ export const useStock = () => useQuery({
     })
     const movements = ((m.data ?? []) as Row[]).map((r) => ({ ...r, quantity: Number(r.quantity), unit_cost_minor: r.unit_cost_minor === null || r.unit_cost_minor === undefined ? null : Number(r.unit_cost_minor) }))
     const usage = ((u.data ?? []) as Row[]).map((r) => ({ ...r, quantity: Number(r.quantity) }))
-    return { levels, alerts: new Map(((a.data ?? []) as { stock_key: string; min_qty: number }[]).map((x) => [x.stock_key, Number(x.min_qty)])), movements, usage }
+    const transfers = ((av.data ?? []) as unknown as Row[]).filter((r) => r.kind === 'transfer').map((r) => ({ ...r, on_hand: Number(r.on_hand), reserved: Number(r.reserved) }))
+    return { levels, alerts: new Map(((a.data ?? []) as { stock_key: string; min_qty: number }[]).map((x) => [x.stock_key, Number(x.min_qty)])), movements, usage, transfers }
   },
 })
 

@@ -131,6 +131,7 @@ export function InventoryPage() {
   const [kind, setKind] = useState<Kind>(kindParam === 'blank' || kindParam === 'print' || kindParam === 'packing' ? kindParam : 'packing')
   const lowOnly = sp.get('low') === '1'
   const showAll = () => setSp((p) => { const n = new URLSearchParams(p); n.delete('low'); return n }, { replace: true })
+  const [showTransfers, setShowTransfers] = useState(false)
   const [prefill, setPrefill] = useState<StockKey>(blankKey('packing'))
   const [formKey, setFormKey] = useState(0)
 
@@ -151,6 +152,8 @@ export function InventoryPage() {
     ...stock.data.movements.map((m) => ({ id: `m${String(m.id)}`, at: String(m.created_at ?? m.moved_on), m, u: null as Row | null })),
     ...stock.data.usage.map((u) => ({ id: `u${String(u.id)}`, at: String(u.resolved_at), m: null as Row | null, u })),
   ].sort((a, b) => b.at.localeCompare(a.at)).slice(0, 200)
+  const transferRows = stock.data.transfers.map((r) => ({ key: String(r.stock_key), label: describeAvailability({ stock_key: String(r.stock_key), kind: 'transfer' } as Availability, t, designName), onHand: Number(r.on_hand), reserved: Number(r.reserved) }))
+    .sort((a, b) => a.label.localeCompare(b.label))
   const allRows = stockRows(stock.data.levels, stock.data.alerts, kind, t)
   const rows = lowOnly ? lowStockRows(allRows) : allRows
 
@@ -165,10 +168,29 @@ export function InventoryPage() {
         <section className="stack" aria-labelledby="lv-title">
           <h2 id="lv-title">Stock levels</h2>
           <nav aria-label="Stock type"><ul className="tabs">
-            {(Object.keys(KIND_LABEL) as Kind[]).map((k) => <li key={k}><button type="button" className="btn" aria-pressed={kind === k} onClick={() => setKind(k)}>{KIND_LABEL[k]}</button></li>)}
+            {(Object.keys(KIND_LABEL) as Kind[]).map((k) => <li key={k}><button type="button" className="btn" aria-pressed={!showTransfers && kind === k} onClick={() => { setShowTransfers(false); setKind(k) }}>{KIND_LABEL[k]}</button></li>)}
+            <li><button type="button" className="btn" aria-pressed={showTransfers} onClick={() => setShowTransfers(true)}>Print transfers</button></li>
           </ul></nav>
-          {lowOnly && <p className="notice" role="status">Showing only lines that are short or at/below their alert. <button type="button" className="btn btn--small" onClick={showAll}>Show all lines</button></p>}
-          {lowOnly && rows.length === 0 ? <EmptyState title={`No low ${KIND_LABEL[kind].toLowerCase()}`}>Nothing is short or at its alert level.</EmptyState> : rows.length === 0 ? <EmptyState title={`No ${KIND_LABEL[kind].toLowerCase()} in stock yet`}>Use Receive stock when {kind === 'blank' ? 'garments' : kind === 'print' ? 'prints' : 'packing items'} arrive.</EmptyState> : (
+          {showTransfers && (
+            transferRows.length === 0 ? <EmptyState title="No print transfers yet">Print transfers are kept per design. Add them on the Availability tab ("Receive print transfers") or receive them on a purchase order.</EmptyState> : (
+              <TableCard subtitle={`${transferRows.length} ${transferRows.length === 1 ? 'line' : 'lines'}`}>
+                <table className="cards-on-phone">
+                  <caption className="sr-only">Print transfers by design</caption>
+                  <thead><tr><th scope="col">Item</th><th scope="col" className="num">On hand</th><th scope="col" className="num">Reserved</th><th scope="col" className="num">Available</th></tr></thead>
+                  <tbody>{transferRows.map((x) => (
+                    <tr key={x.key}>
+                      <th scope="row" data-label="Item">{x.label}</th>
+                      <td data-label="On hand" className="num"><strong>{x.onHand}</strong></td>
+                      <td data-label="Reserved" className="num">{x.reserved}</td>
+                      <td data-label="Available" className="num">{x.onHand - x.reserved} {x.onHand - x.reserved < 0 && <span className="badge badge--danger">Short</span>}</td>
+                    </tr>))}</tbody>
+                </table>
+                <p className="muted">To add transfers, use "Receive print transfers" on the Availability tab.</p>
+              </TableCard>
+            )
+          )}
+          {!showTransfers && lowOnly && <p className="notice" role="status">Showing only lines that are short or at/below their alert. <button type="button" className="btn btn--small" onClick={showAll}>Show all lines</button></p>}
+          {showTransfers ? null : lowOnly && rows.length === 0 ? <EmptyState title={`No low ${KIND_LABEL[kind].toLowerCase()}`}>Nothing is short or at its alert level.</EmptyState> : rows.length === 0 ? <EmptyState title={`No ${KIND_LABEL[kind].toLowerCase()} in stock yet`}>Use Receive stock when {kind === 'blank' ? 'garments' : kind === 'print' ? 'prints' : 'packing items'} arrive.</EmptyState> : (
             <TableCard subtitle={`${rows.length} ${rows.length === 1 ? 'line' : 'lines'}`}>
               <table className="cards-on-phone">
                 <caption className="sr-only">{KIND_LABEL[kind]} stock</caption>
