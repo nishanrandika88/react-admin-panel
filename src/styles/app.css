@@ -422,3 +422,5 @@ tbody tr:hover > :first-child::before { transform: scaleY(1); }
 .artwork__body h2 { margin: 0; font-size: 1.125rem; }
 .artwork__tags, .artwork__stock { display: flex; flex-wrap: wrap; gap: var(--space-2); margin: 0; }
 .artwork__gallery { padding: var(--space-3); border-top: 1px solid var(--color-border); }
+
+.field--narrow { max-width: 28rem; }

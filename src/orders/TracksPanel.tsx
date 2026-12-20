@@ -25,13 +25,15 @@ export function TracksPanel({ o, isAdmin, day, setError }: { o: Order; isAdmin: 
         <div><dt>Delivery</dt><dd>{DELIVERY_STATUS_LABEL[o.delivery_status]}{o.delivered_at ? ` — ${day(o.delivered_at)}` : ''}{o.delivery_note ? ` — ${o.delivery_note}` : ''}</dd></div>
       </dl>
       {live && o.payment_status === 'awaiting_verification' && (
-        <div className="action-row stack">
-          <div className="field">
+        <div className="stack">
+          <div className="field field--narrow">
             <label htmlFor="pay-ref">Bank reference or slip number</label>
             <input id="pay-ref" value={ref} maxLength={120} onChange={(e) => setRef(e.target.value)} />
           </div>
-          <div><button type="button" className="btn btn--primary" disabled={track.isPending || !ref.trim()} onClick={() => void run({ op: 'verify', reference: ref })}>Verify payment</button>
-            <span className="muted"> The order cannot be dispatched until the transfer is verified.</span></div>
+          <div className="action-row">
+            <button type="button" className="btn btn--primary" disabled={track.isPending || !ref.trim()} onClick={() => void run({ op: 'verify', reference: ref })}>Verify payment</button>
+            <span className="muted">The order cannot be dispatched until the transfer is verified.</span>
+          </div>
         </div>
       )}
       {live && isAdmin && o.payment_status === 'paid' && o.payment_type === 'paid' && ['new', 'in_progress', 'ready'].includes(o.status) && (
@@ -46,8 +48,8 @@ export function TracksPanel({ o, isAdmin, day, setError }: { o: Order; isAdmin: 
         )
       )}
       {live && shipped && o.delivery_status !== 'delivered' && (
-        <div className="action-row stack">
-          <div className="field"><label htmlFor="del-note">Delivery note {o.delivery_status === 'in_transit' ? '(needed if it failed)' : '(optional)'}</label>
+        <div className="stack">
+          <div className="field field--narrow"><label htmlFor="del-note">Delivery note {o.delivery_status === 'in_transit' ? '(needed if it failed)' : '(optional)'}</label>
             <input id="del-note" value={note} maxLength={300} onChange={(e) => setNote(e.target.value)} /></div>
           <div className="row-actions">
             <button type="button" className="btn btn--primary" disabled={track.isPending} onClick={() => void run({ op: 'delivery', to: 'delivered', note })}>Mark delivered</button>
