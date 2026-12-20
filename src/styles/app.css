@@ -438,5 +438,3 @@ tbody tr:hover > :first-child::before { transform: scaleY(1); }
 .item__side p { margin: 0; }
 .item__total { font-weight: 600; white-space: nowrap; }
 @media (max-width: 40rem) { .item__side { justify-items: start; width: 100%; } }
-
-.link-button { background: none; border: 0; padding: 0; font: inherit; color: inherit; text-decoration: underline; cursor: pointer; }
