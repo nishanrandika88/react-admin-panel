@@ -12,7 +12,7 @@ export const DISPOSITION_LABEL: Record<Disposition, string> = { restock: 'Back o
 export const KIND_LABEL = { customer_return: 'Customer return', failed_delivery: 'Failed delivery' } as const
 export const RETURN_STATUS_LABEL = { expected: 'Waiting for the parcel', received: 'Received', cancelled: 'Cancelled' } as const
 
-export interface ItemInfo { line_no: number; color_id: string | null; size_id: string | null; size_label: string | null; sku_snapshot: string | null; product_name_snapshot: string | null }
+export interface ItemInfo { line_no: number; color_id: string | null; size_id: string | null; size_label: string | null; product_id: string | null; variant_id: string | null }
 export interface OrderReturn {
   id: string; display_id: string; order_id: string; kind: keyof typeof KIND_LABEL; status: keyof typeof RETURN_STATUS_LABEL; reason: string
   received_on: string | null; cancel_reason: string | null; created_at: string
@@ -31,7 +31,7 @@ export const useReturns = () => useQuery({
     const db = getSupabase()
     const [r, l, f] = await Promise.all([
       db.from('order_returns').select('id,display_id,order_id,kind,status,reason,received_on,cancel_reason,created_at,orders(display_id,customer_name,order_total_minor,currency_code,currency_minor_digits,payment_status)').order('created_at', { ascending: false }),
-      db.from('return_lines').select('id,return_id,order_item_id,stock_key,printed,disposition,condition_note,hold_resolved_at,hold_resolved_to,hold_note,voided_at,order_items(line_no,color_id,size_id,size_label,sku_snapshot,product_name_snapshot)').is('voided_at', null),
+      db.from('return_lines').select('id,return_id,order_item_id,stock_key,printed,disposition,condition_note,hold_resolved_at,hold_resolved_to,hold_note,voided_at,order_items(line_no,color_id,size_id,size_label,product_id,variant_id)').is('voided_at', null),
       db.from('order_refunds').select('id,display_id,order_id,return_id,amount_minor,reference,refunded_on,note,currency_code').order('created_at', { ascending: false }),
     ])
     if (r.error || l.error || f.error) throw new Error('Could not load returns. Check your connection and try again.')

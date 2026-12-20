@@ -15,7 +15,7 @@ const tables = { colors: [{ id: 'c1', name: 'Sand' }], sizes: [{ id: 'z1', label
 const ret = (o: Partial<OrderReturn> = {}): OrderReturn => ({ id: 'r1', display_id: 'RET-000001', order_id: 'o1', kind: 'customer_return', status: 'expected', reason: 'too small', received_on: null, cancel_reason: null, created_at: 'x',
   orders: { display_id: 'ORD-000001', customer_name: 'Customer A', order_total_minor: 300000, currency_code: 'LKR', currency_minor_digits: 2, payment_status: 'paid' }, ...o })
 const line = (n: number, o: Partial<ReturnLine> = {}): ReturnLine => ({ id: `l${n}`, return_id: 'r1', order_item_id: `i${n}`, stock_key: 'blank:k', printed: false, disposition: null, condition_note: null,
-  hold_resolved_at: null, hold_resolved_to: null, hold_note: null, voided_at: null, order_items: { line_no: n, color_id: 'c1', size_id: 'z1', size_label: null, sku_snapshot: null, product_name_snapshot: 'Tee' }, ...o })
+  hold_resolved_at: null, hold_resolved_to: null, hold_note: null, voided_at: null, order_items: { line_no: n, color_id: 'c1', size_id: 'z1', size_label: null, product_id: 'p1', variant_id: null }, ...o })
 const card = (r: OrderReturn, lines: ReturnLine[], admin = true) => renderWithAuth(
   <ReturnCard ret={r} lines={lines} refunds={[]} tables={tables} isAdmin={admin} today="2026-12-10" digits={2} />, fakeAuth({ status: 'signedIn', profile: adminProfile }))
 beforeEach(() => { h.rpcs = []; h.error = null })

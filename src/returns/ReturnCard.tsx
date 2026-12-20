@@ -10,7 +10,10 @@ export const itemLabel = (l: ReturnLine, t: Record<string, Row[]>): string => {
   if (!it) return 'Item'
   const colour = it.color_id ? String(t.colors?.find((c) => c.id === it.color_id)?.name ?? '') : ''
   const size = it.size_label ?? (it.size_id ? String(t.sizes?.find((s) => s.id === it.size_id)?.label ?? '') : '')
-  return `Item ${it.line_no}: ${it.product_name_snapshot ?? 'Garment'}${colour ? ` · ${colour}` : ''}${size ? ` · ${size}` : ''}${it.sku_snapshot ? ` (${it.sku_snapshot})` : ''}`
+  const product = it.product_id ? String(t.products?.find((p) => p.id === it.product_id)?.name ?? '') : ''
+  const type = it.variant_id ? String(t.product_variants?.find((v) => v.id === it.variant_id)?.name ?? '') : ''
+  const what = product ? `${product}${type ? ` (${type})` : ''}` : 'Garment'
+  return `Item ${it.line_no}: ${what}${colour ? ` · ${colour}` : ''}${size ? ` · ${size}` : ''}`
 }
 
 /** One return: inspect the parcel, decide held pieces, cancel, and (admin) record refunds. The server enforces every rule. */
