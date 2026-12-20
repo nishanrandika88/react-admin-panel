@@ -1,5 +1,6 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { getSupabase } from '../lib/supabase'
+import { compressImage } from './compress'
 import { IMAGE_BUCKET, uploadWithProgress } from './upload'
 import { newImagePath, OWNER_COLUMN, validateProductImage, type ImageKind, type OwnerKind, type ProductImage } from './images'
 
@@ -81,12 +82,14 @@ export function useUploadImage() {
   const qc = useQueryClient()
   return useMutation({
     mutationFn: async (u: UploadInput) => {
-      const check = await validateProductImage(u.file)
+      const small = await compressImage(u.file)           // smaller upload, faster pages; falls back to the original
+      const file = small.file
+      const check = await validateProductImage(file)
       if (!check.ok) throw new CatalogError(check.message)
       const path = newImagePath(u.owner, u.ownerId, check.ext)
-      await uploadWithProgress(path, u.file, check.mime, u.onProgress)
+      await uploadWithProgress(path, file, check.mime, u.onProgress)
       const { error } = await getSupabase().from('product_images').insert({
-        [OWNER_COLUMN[u.owner]]: u.ownerId, storage_path: path, mime_type: check.mime, size_bytes: u.file.size, kind: u.kind, alt_text: u.alt.trim() || null,
+        [OWNER_COLUMN[u.owner]]: u.ownerId, storage_path: path, mime_type: check.mime, size_bytes: file.size, kind: u.kind, alt_text: u.alt.trim() || null,
       })
       if (error) {
         await getSupabase().storage.from(IMAGE_BUCKET).remove([path]).catch(() => undefined)

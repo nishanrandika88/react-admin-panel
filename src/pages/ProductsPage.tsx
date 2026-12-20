@@ -67,7 +67,7 @@ function DesignCard({ design, cat, printTypes, printSizes, stock, isAdmin }: {
         </div>
         {error && <p role="alert" className="form-error">{error}</p>}
         <div className="row-actions">
-          <button type="button" className="btn btn--small" aria-expanded={open} onClick={() => setOpen(!open)}>{open ? 'Hide pictures' : `Pictures (${images.length})`}</button>
+          <button type="button" className="btn btn--small" aria-expanded={open} onClick={() => setOpen(!open)}>{open ? 'Hide picture' : images.length ? 'Picture' : 'Add picture'}</button>
           {isAdmin && <button type="button" className="btn btn--small btn--soft-danger" disabled={write.isPending}
             onClick={() => write.mutate({ op: 'update', table: 'designs', id: design.id, values: { archived_at: new Date().toISOString() } }, { onError: (e) => setError((e as Error).message) })}>Deactivate artwork</button>}
         </div>
@@ -103,7 +103,7 @@ export function ProductsPage() {
           <div className="stack">
             <div className="field"><label htmlFor="p-search">Search artworks</label><input id="p-search" type="search" value={q} onChange={(e) => setQ(e.target.value)} autoComplete="off" /></div>
             {designs.length === 0
-              ? <EmptyState title={q ? 'No artworks match that search' : 'No artworks yet'}>{q ? 'Try a different name.' : isAdmin ? 'Start with New artwork. Pictures are optional and can be added later.' : 'An administrator adds artworks. You can add pictures once they exist.'}</EmptyState>
+              ? <EmptyState title={q ? 'No artworks match that search' : 'No artworks yet'}>{q ? 'Try a different name.' : isAdmin ? 'Start with New artwork. The picture is optional and can be added later.' : 'An administrator adds artworks. You can add a picture once they exist.'}</EmptyState>
               : <div className="artwork-grid">{designs.map((d) => <DesignCard key={d.id} design={d} cat={cat.data} printTypes={printTypes} printSizes={printSizes} stock={avail.data ?? []} isAdmin={isAdmin} />)}</div>}
           </div>
         )}

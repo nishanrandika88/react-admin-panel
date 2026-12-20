@@ -115,15 +115,13 @@ describe('product images', () => {
     expect(Number(b.file_size_limit)).toBe(5242880)
     expect(b.allowed_mime_types).toEqual(['image/png', 'image/jpeg', 'image/webp'])
   })
-  it('first image becomes the cover, later ones are ordered; staff can choose another cover and reorder', async () => {
+  it('an artwork has one picture: it is the cover, a second is refused until the first is removed', async () => {
     const d = await addDesign()
-    const a = (await addImage(d)).rows[0]!, b = (await addImage(d)).rows[0]!, c = (await addImage(d)).rows[0]!
-    expect([a.is_cover, b.is_cover, a.sort_order, b.sort_order, c.sort_order]).toEqual([true, false, 0, 1, 2])
-    await asUser(db, staff, () => db.query('select public.set_cover_image($1)', [c.id]))
-    await asUser(db, staff, () => db.query('select public.reorder_images($1)', [[c.id, a.id, b.id]]))
-    const rows = (await db.query<Row>('select id, is_cover, sort_order from public.product_images order by sort_order')).rows
-    expect(rows.map((r) => r.id)).toEqual([c.id, a.id, b.id])
-    expect(rows.filter((r) => r.is_cover).map((r) => r.id)).toEqual([c.id])
+    const a = (await addImage(d)).rows[0]!
+    expect([a.is_cover, a.sort_order]).toEqual([true, 0])
+    expect(await rejected(addImage(d))).toBe(true)
+    await asUser(db, staff, () => db.query('update public.product_images set archived_at = now() where id=$1', [a.id]))
+    expect((await addImage(d)).rows[0]!.is_cover).toBe(true)
   })
   it('clients cannot write cover/order/file columns directly, and a removed image is archived, not deleted or restored', async () => {
     const d = await addDesign()
@@ -135,14 +133,12 @@ describe('product images', () => {
     expect((await one('select is_cover from public.product_images where id=$1', [a.id])).is_cover).toBe(false)
     expect(await rejected(asUser(db, staff, () => db.query('update public.product_images set archived_at = null where id=$1', [a.id])))).toBe(true)
   })
-  it('refuses unsafe paths, a path for another item, a second owner, 13 images and bad types/sizes', async () => {
+  it('refuses unsafe paths, a path for another item, a second owner and bad types/sizes', async () => {
     const d = await addDesign(), other = uuid()
     const bad = ['design/../x.jpg', `design/${d}/evil.exe`, `design/${d}/${uuid()}.svg`, `design/${other}/${uuid()}.jpg`, `product/${d}/${uuid()}.jpg`]
     for (const p of bad) expect(await rejected(addImage(d, p)), p).toBe(true)
     expect(await rejected(asUser(db, staff, () => db.query("insert into public.product_images (design_id, storage_path, mime_type, size_bytes) values ($1,$2,'image/gif',10)", [d, bucketPath('design', d)])))).toBe(true)
     expect(await rejected(asUser(db, staff, () => db.query("insert into public.product_images (design_id, storage_path, mime_type, size_bytes) values ($1,$2,'image/jpeg',5242881)", [d, bucketPath('design', d)])))).toBe(true)
-    for (let i = 0; i < 12; i++) await addImage(d)
-    expect(await rejected(addImage(d))).toBe(true)
   })
   it('inactive users and anonymous visitors cannot read or write images', async () => {
     const d = await addDesign()

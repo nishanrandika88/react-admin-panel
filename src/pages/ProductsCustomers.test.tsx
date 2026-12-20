@@ -73,9 +73,9 @@ describe('ProductsPage (artworks)', () => {
     renderWithAuth(<ProductsPage />, staff())
     expect(await screen.findByRole('heading', { name: /Sample Design/, level: 2 })).toBeInTheDocument()
     expect(await screen.findByAltText('Sample Design')).toHaveAttribute('src', expect.stringContaining('design/d1/f1.png'))   // the cover on the card
-    await userEvent.click(screen.getByRole('button', { name: /Pictures \(1\)/ }))
-    expect(screen.getAllByText('Cover').length).toBeGreaterThan(0)
-    expect(screen.getAllByLabelText('Choose pictures').length).toBeGreaterThan(0)
+    await userEvent.click(screen.getByRole('button', { name: /^Picture$/ }))
+    expect(screen.getByRole('button', { name: /Remove/ })).toBeInTheDocument()          // one picture: replace it by removing it first
+    expect(screen.queryByLabelText('Choose a picture')).not.toBeInTheDocument()
     expect(screen.queryByRole('button', { name: 'New artwork' })).not.toBeInTheDocument()
     expect(screen.queryByRole('button', { name: /Deactivate/ })).not.toBeInTheDocument()
   })
@@ -93,8 +93,9 @@ describe('ProductsPage (artworks)', () => {
   })
   it('rejects a disguised file with a plain message and uploads nothing', async () => {
     renderWithAuth(<ProductsPage />, staff())
-    await userEvent.click(await screen.findByRole('button', { name: /Pictures \(1\)/ }))
-    const inputs = await screen.findAllByLabelText('Choose pictures')
+    db.data.product_images = []
+    await userEvent.click(await screen.findByRole('button', { name: /^Add picture$/ }))
+    const inputs = await screen.findAllByLabelText('Choose a picture')
     const fake = new File([new Uint8Array([0x4d, 0x5a, 0x90, 0, 1, 2, 3, 4])], 'virus.png', { type: 'image/png' })
     await userEvent.upload(inputs[0]!, fake)
     expect(await screen.findByText(/content does not match/)).toBeInTheDocument()

@@ -460,3 +460,10 @@ Migrations `20261220000200` to `20261220000500`.
 - **Production page removed.** The press queue, QC, rework and scrap steps were never switched on and the shop presses and sends in one go. Tables `production_jobs` / `production_events`, the setting `production_tracking` and the reservation links to them are dropped. Order and item statuses are unchanged.
 - **Supplier items tab removed.** Placing a purchase order now remembers each line's supplier code and cost for that supplier (`place_purchase_order` upserts `supplier_items`), so the next order starts from the last price. There is nothing to maintain by hand.
 - **Returns: printed pieces.** A returned shirt that is **unprinted** goes back on the shelf as a blank. A **printed** shirt can never go back as a blank (the print cannot be taken off). If it is in good condition it is **kept as a ready-made piece** (disposition `resell`; also available when resolving a held piece); otherwise it is **scrapped** with a reason. Ready-made stock is counted in `finished_movements` per garment + exact prints (key `finished:...`) and appears in Availability ("Ready-made pieces"). An order line can tick "Use a ready-made piece": it then holds that piece instead of a blank shirt and new prints. Writing off a ready-made piece is an admin adjustment with a reason (`adjust_ready_made`).
+
+## One picture per artwork, shrunk before upload
+
+Migration `20261220000600_one_picture.sql`.
+
+- **One picture.** An artwork is the file given to the print supplier, so it has one picture (was up to 12 with types, cover and ordering). The picture panel is now: choose a picture, or remove it to add another. The database refuses a second live picture. The old cover and reorder functions stay but are unused.
+- **Compression.** The browser shrinks a picture before upload (`src/products/compress.ts`): longest side 1600 px, WebP at 80%, transparency kept. The original is used when it is already smaller or cannot be decoded; the usual type and size checks still run on what is uploaded.

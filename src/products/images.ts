@@ -1,8 +1,8 @@
 import { LOGO_TYPES, sniffImageType, type LogoMime } from '../settings/logo'
 
 export const IMAGE_MAX_BYTES = 5 * 1024 * 1024
-export const IMAGE_MAX_PER_ITEM = 12
-export const IMAGE_HELP = 'PNG, JPEG or WebP, up to 5 MB. SVG and other files are not accepted.'
+export const IMAGE_MAX_PER_ITEM = 1
+export const IMAGE_HELP = 'PNG, JPEG or WebP. Big pictures are made smaller automatically. SVG and other files are not accepted.'
 
 export const IMAGE_KINDS = ['front', 'back', 'print_closeup', 'size_chart', 'lifestyle', 'other'] as const
 export type ImageKind = (typeof IMAGE_KINDS)[number]
