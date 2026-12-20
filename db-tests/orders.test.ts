@@ -269,6 +269,13 @@ describe('courier charge: rate table or manual override with a reason', () => {
 })
 
 describe('creation, IDs, locking', () => {
+  it('swapping an item (new one added, old one cancelled, in one save) works even though the old one is listed first', async () => {
+    const id = await create([noPrint()])
+    const [first] = await items(id)
+    await save(staff, orderJson(), [{ id: first!.id, cancel: true }, noPrint({ size_id: R.M })], id)
+    expect((await items(id)).map((i) => i.status)).toEqual(['cancelled', 'todo'])
+    await fails(save(staff, orderJson(), [{ id: (await items(id))[1]!.id, cancel: true }], id), /last open item/)
+  })
   it('IDs and line numbers are sequential; cancelled items drop out of the subtotal', async () => {
     const a = await create([noPrint(), noPrint({ size_id: R.M })])
     const b = await create()
