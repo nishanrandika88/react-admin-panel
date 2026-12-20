@@ -3,8 +3,8 @@ import { useSearchParams } from 'react-router-dom'
 import { useIsAdmin } from '../catalog/api'
 import { EmptyState, ErrorState, LoadingState } from '../components/StateViews'
 import { useStock, useStockMutation } from '../inventory/api'
-import { AvailabilityPanel, ReceiveTransfers, describeAvailability } from '../inventory/AvailabilityPanel'
-import { useCatalog, type Availability } from '../products/api'
+import { AvailabilityPanel, describeAvailability } from '../inventory/AvailabilityPanel'
+import { useCatalog, useTransferMovement, type Availability } from '../products/api'
 import { StockItemPicker } from '../inventory/StockItemPicker'
 import { blankKey, describeKey, keyColumns, keyComplete, keyFromRow, KIND_LABEL, lowStockRows, stockRows, type Kind, type StockKey } from '../inventory/stock'
 import { formatMinor } from '../lib/money'
@@ -30,19 +30,27 @@ function MoveForm({ type, data, today, initial }: { type: 'receipt' | 'adjustmen
   const [errors, setErrors] = useState<Record<string, string>>({})
   const [serverError, setServerError] = useState<string | null>(null)
   const [done, setDone] = useState<string | null>(null)
+  // Prints are counted by artwork + print size (their own table), so they get their own two fields in the same form
+  const [prints, setPrints] = useState(false)
+  const [design, setDesign] = useState(''), [printSize, setPrintSize] = useState('')
+  const cat = useCatalog()
+  const printMove = useTransferMovement()
   const t = data.tables
+  const artwork = cat.data?.designs.find((x) => x.id === design)
+  const printSizes = (t.print_sizes ?? []).filter((x) => !x.archived_at && artwork?.print_type_id && x.print_type_id === artwork.print_type_id)
   const digits = data.settings.currency_minor_digits
   const suppliers = useMemo(() => {
-    const flag = key.kind === 'blank' ? 'supplies_products' : 'supplies_packing'
+    const flag = prints ? 'supplies_prints' : key.kind === 'blank' ? 'supplies_products' : 'supplies_packing'
     const all = (t.suppliers ?? []).filter((s) => !s.archived_at || s.id === supplier)
     const fit = all.filter((s) => s[flag] === true || s.id === supplier)
     return fit.length ? fit : all           // no supplier is flagged for this kind yet: offer them all
-  }, [t.suppliers, key.kind, supplier])
+  }, [t.suppliers, key.kind, prints, supplier])
 
   const submit = async (e: FormEvent) => {
     e.preventDefault(); setDone(null); setServerError(null)
     const err: Record<string, string> = {}
-    if (!keyComplete(key)) err.item = 'Choose every field for the item.'
+    if (prints) { if (!design || !printSize) err.item = 'Choose the artwork and the print size.' }
+    else if (!keyComplete(key)) err.item = 'Choose every field for the item.'
     const q = /^-?\d{1,7}$/.test(qty.trim()) ? Number(qty) : NaN
     if (Number.isNaN(q) || q === 0) err.qty = type === 'receipt' ? 'Enter how many arrived (a whole number, 1 or more).' : 'Enter the change as a whole number, e.g. -3 or 5.'
     else if (type === 'receipt' && q < 0) err.qty = 'Enter how many arrived (a whole number, 1 or more).'
@@ -53,6 +61,14 @@ function MoveForm({ type, data, today, initial }: { type: 'receipt' | 'adjustmen
     setErrors(err)
     if (Object.keys(err).length) return
     try {
+      if (prints) {
+        await printMove.mutateAsync({ design_id: design, print_size_id: printSize, movement_type: type, quantity: q, moved_on: date,
+          supplier_id: type === 'receipt' && supplier ? supplier : null, unit_cost_minor: unit,
+          reason: type === 'adjustment' ? reason.trim() : null, note: note.trim() || null })
+        setDone(`${type === 'receipt' ? 'Received' : 'Adjusted'} ${q > 0 && type === 'adjustment' ? '+' : ''}${q} × ${String(artwork?.name ?? 'prints')} prints (${String(printSizes.find((x) => x.id === printSize)?.name ?? '')}).`)
+        setQty(''); setCost(''); setNote(''); setReason('')
+        return
+      }
       await m.mutateAsync({ op: 'move', values: {
         ...keyColumns(key, t), movement_type: type, quantity: q, moved_on: date,
         supplier_id: type === 'receipt' && supplier ? supplier : null, unit_cost_minor: unit,
@@ -74,7 +90,19 @@ function MoveForm({ type, data, today, initial }: { type: 'receipt' | 'adjustmen
       <h2 className="form-title">{type === 'receipt' ? 'Record a delivery' : 'Correct a stock count'} <InfoTip label="About this form">{type === 'receipt'
         ? 'Record what arrived. Buying more of something you already stock adds to the same stock line; you never add the item again.'
         : 'Correct the count for a loss, damage or a miscount. The change and your reason are kept in the history.'}</InfoTip></h2>
-      <StockItemPicker value={key} onChange={(k) => { setKey(k); setDone(null) }} tables={t} />
+      <div className="form-grid form-grid--3">
+        <div className="field"><label htmlFor="stock-type">Stock type</label>
+          <select id="stock-type" value={prints ? 'prints' : key.kind} onChange={(e) => { setDone(null); if (e.target.value === 'prints') setPrints(true); else { setPrints(false); setKey(blankKey(e.target.value as Kind)) } }}>
+            {(Object.keys(KIND_LABEL) as Kind[]).map((k) => <option key={k} value={k}>{KIND_LABEL[k]}</option>)}<option value="prints">Prints (by artwork)</option>
+          </select></div>
+        {prints && <>
+          <div className="field"><label htmlFor="mv-design">Artwork</label>
+            <select id="mv-design" value={design} onChange={(e) => { setDesign(e.target.value); setPrintSize(''); setDone(null) }}><option value="">Choose…</option>{(cat.data?.designs ?? []).filter((x) => !x.archived_at).map((x) => <option key={x.id} value={x.id}>{x.name}</option>)}</select></div>
+          <div className="field"><label htmlFor="mv-psize">Print size</label>
+            <select id="mv-psize" value={printSize} disabled={!design} onChange={(e) => { setPrintSize(e.target.value); setDone(null) }}><option value="">Choose…</option>{printSizes.map((x) => <option key={x.id} value={x.id}>{String(x.name)}</option>)}</select></div>
+        </>}
+      </div>
+      {!prints && <StockItemPicker hideKind value={key} onChange={(k) => { setKey(k); setDone(null) }} tables={t} />}
       {errors.item && <div className="field__error" role="alert">{errors.item}</div>}
       <div className="form-grid form-grid--3">
         {f('qty', type === 'receipt' ? 'Quantity received' : 'Change by (+ or −)', qty, setQty, { inputMode: 'numeric' })}
@@ -93,7 +121,7 @@ function MoveForm({ type, data, today, initial }: { type: 'receipt' | 'adjustmen
       </div>
       {serverError && <p role="alert" className="form-error">{serverError}</p>}
       {done && <p role="status">{done}</p>}
-      <div><button type="submit" className="btn btn--primary" disabled={m.isPending}>{m.isPending ? 'Saving…' : type === 'receipt' ? 'Record receipt' : 'Save adjustment'}</button></div>
+      <div><button type="submit" className="btn btn--primary" disabled={m.isPending || printMove.isPending}>{m.isPending || printMove.isPending ? 'Saving…' : type === 'receipt' ? 'Record receipt' : 'Save adjustment'}</button></div>
     </form>
   )
 }
@@ -172,7 +200,7 @@ export function InventoryPage() {
             <li><button type="button" className="btn" aria-pressed={showTransfers} onClick={() => setShowTransfers(true)}>Prints (by artwork)</button></li>
           </ul></nav>
           {showTransfers && (
-            transferRows.length === 0 ? <EmptyState title="No prints in stock yet">Prints are counted per artwork and print size. Add them below or receive them on a purchase order.</EmptyState> : (
+            transferRows.length === 0 ? <EmptyState title="No prints in stock yet">Prints are counted per artwork and print size. Add them with Receive stock (Stock type: Prints) or receive them on a purchase order.</EmptyState> : (
               <TableCard subtitle={`${transferRows.length} ${transferRows.length === 1 ? 'line' : 'lines'}`}>
                 <table className="cards-on-phone">
                   <caption className="sr-only">Prints by artwork and size</caption>
@@ -188,7 +216,6 @@ export function InventoryPage() {
               </TableCard>
             )
           )}
-          {showTransfers && <ReceiveTransfers today={today} tables={t} />}
           {!showTransfers && lowOnly && <p className="notice" role="status">Showing only lines that are short or at/below their alert. <button type="button" className="btn btn--small" onClick={showAll}>Show all lines</button></p>}
           {showTransfers ? null : lowOnly && rows.length === 0 ? <EmptyState title={`No low ${KIND_LABEL[kind].toLowerCase()}`}>Nothing is short or at its alert level.</EmptyState> : rows.length === 0 ? <EmptyState title={`No ${KIND_LABEL[kind].toLowerCase()} in stock yet`}>Use Receive stock when {kind === 'blank' ? 'garments' : 'packing items'} arrive.</EmptyState> : (
             <TableCard subtitle={`${rows.length} ${rows.length === 1 ? 'line' : 'lines'}`}>

@@ -139,6 +139,21 @@ describe('InventoryPage', () => {
     await waitFor(() => expect(db.writes[0]).toMatchObject({ values: { kind: 'blank', product_id: 'p1', variant_id: 'v1', size_id: 'z1', quantity: 5 } }))
   })
 
+  it('prints are received in the same form: choose Prints, then the artwork and print size', async () => {
+    renderWithAuth(<InventoryPage />, staff())
+    await screen.findByRole('rowheader', { name: 'Bag' })
+    await tab('Receive stock')
+    await userEvent.selectOptions(screen.getByLabelText('Stock type'), 'prints')
+    expect(screen.getByLabelText('Print size')).toBeDisabled()
+    await userEvent.type(screen.getByLabelText('Quantity received'), '10')
+    await userEvent.click(screen.getByRole('button', { name: 'Record receipt' }))
+    expect(await screen.findByText('Choose the artwork and the print size.')).toBeInTheDocument()
+    await userEvent.selectOptions(screen.getByLabelText('Artwork'), 'd1')
+    await userEvent.selectOptions(screen.getByLabelText('Print size'), 'ps1')
+    await userEvent.click(screen.getByRole('button', { name: 'Record receipt' }))
+    await waitFor(() => expect(db.writes[0]).toMatchObject({ table: 'transfer_movements', values: { design_id: 'd1', print_size_id: 'ps1', movement_type: 'receipt', quantity: 10 } }))
+    expect(await screen.findByText(/Received 10 × Design One prints \(A4\)/)).toBeInTheDocument()
+  })
   it('admin adjustments need a reason and allow a negative change', async () => {
     renderWithAuth(<InventoryPage />, admin())
     await userEvent.click(await screen.findByRole('button', { name: 'Adjust stock for Bag' }))

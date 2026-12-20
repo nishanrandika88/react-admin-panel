@@ -1,8 +1,8 @@
-import { useMemo, useState, type FormEvent } from 'react'
+import { useMemo, useState } from 'react'
 import { EmptyState, ErrorState, LoadingState } from '../components/StateViews'
 import { InfoTip } from '../components/InfoTip'
 import { TableCard } from '../components/TableCard'
-import { useAvailability, useCatalog, useTransferMovement, type Availability } from '../products/api'
+import { useAvailability, useCatalog, type Availability } from '../products/api'
 import type { Row } from '../reference/api'
 import { describeKey, type StockKey } from './stock'
 
@@ -19,40 +19,6 @@ export function describeAvailability(a: Availability, t: Record<string, Row[]>, 
     ? { kind: 'packing', variant_id: '', color_id: '', gsm_id: '', fabric_id: '', size_id: '', print_type_id: '', print_size_id: '', packing_item_id: p[8] ?? '' }
     : { kind: 'blank', variant_id: p[1] ?? '', color_id: p[2] ?? '', gsm_id: p[3] ?? '', fabric_id: p[4] ?? '', size_id: p[5] ?? '', print_type_id: '', print_size_id: '', packing_item_id: '' }
   return describeKey(key, t)
-}
-
-export function ReceiveTransfers({ today, tables }: { today: string; tables: Record<string, Row[]> }) {
-  const cat = useCatalog()
-  const write = useTransferMovement()
-  const [design, setDesign] = useState(''), [size, setSize] = useState(''), [qty, setQty] = useState(''), [date, setDate] = useState(today)
-  const [error, setError] = useState<string | null>(null), [done, setDone] = useState<string | null>(null)
-  const d = cat.data?.designs.find((x) => x.id === design)
-  const sizes = (tables.print_sizes ?? []).filter((s) => !s.archived_at && d?.print_type_id && s.print_type_id === d.print_type_id)
-  const submit = async (e: FormEvent) => {
-    e.preventDefault(); setError(null); setDone(null)
-    const n = Number(qty)
-    if (!design) return setError('Choose an artwork.')
-    if (!d?.print_type_id) return setError('Choose this artwork\'s print technique first (Artworks page).')
-    if (!size) return setError('Choose a print size.')
-    if (!Number.isInteger(n) || n < 1) return setError('Enter a whole number of transfers, 1 or more.')
-    try { await write.mutateAsync({ design_id: design, print_size_id: size, quantity: n, movement_type: 'receipt', moved_on: date }); setDone(`Added ${n} transfer${n === 1 ? '' : 's'}.`); setQty('') } catch (err) { setError((err as Error).message) }
-  }
-  return (
-    <form className="card stack" onSubmit={(e) => void submit(e)} noValidate aria-label="Receive prints">
-      <h3>Receive prints <InfoTip label="About prints">The prints your print supplier made for one artwork at one print size (for example Artwork 1, A3). One is used up for every print on an order when that order is dispatched.</InfoTip></h3>
-      {error && <p role="alert" className="form-error">{error}</p>}
-      {done && <p role="status">{done}</p>}
-      <div className="inline-form">
-        <div className="field"><label htmlFor="tr-design">Artwork</label>
-          <select id="tr-design" value={design} onChange={(e) => { setDesign(e.target.value); setSize('') }}><option value="">Choose…</option>{(cat.data?.designs ?? []).filter((x) => !x.archived_at).map((x) => <option key={x.id} value={x.id}>{x.name}</option>)}</select></div>
-        <div className="field"><label htmlFor="tr-size">Print size</label>
-          <select id="tr-size" value={size} disabled={!design} onChange={(e) => setSize(e.target.value)}><option value="">Choose…</option>{sizes.map((s) => <option key={s.id} value={s.id}>{String(s.name)}</option>)}</select></div>
-        <div className="field"><label htmlFor="tr-qty">Quantity</label><input id="tr-qty" inputMode="numeric" value={qty} onChange={(e) => setQty(e.target.value)} /></div>
-        <div className="field"><label htmlFor="tr-date">Date</label><input id="tr-date" type="date" max={today} value={date} onChange={(e) => setDate(e.target.value)} /></div>
-        <button type="submit" className="btn btn--primary" disabled={write.isPending}>{write.isPending ? 'Saving…' : 'Add transfers'}</button>
-      </div>
-    </form>
-  )
 }
 
 /** On hand, reserved, available, inbound and on hold in one place. Short = more reserved than you have. */
