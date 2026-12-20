@@ -18,7 +18,7 @@ export const isFinished = (s: OrderStatus): boolean => s === 'completed' || s ==
 
 /** Reasons a move cannot happen yet (empty = allowed). Same rules and wording as the database triggers. */
 export function transitionBlockers(
-  order: Pick<Order, 'status' | 'payment_type' | 'tracking_number' | 'cod_collected_at'> & Partial<Pick<Order, 'payment_status'>>,
+  order: Pick<Order, 'status' | 'payment_type' | 'tracking_number' | 'cod_collected_at'> & Partial<Pick<Order, 'payment_status' | 'delivery_status'>>,
   items: Pick<OrderItem, 'status'>[],
   to: OrderStatus,
   cancelReason?: string,
@@ -31,6 +31,7 @@ export function transitionBlockers(
   if (to === 'ready' && todo > 0) out.push(`Every item must be Done before the order is Ready (${todo} still To Do).`)
   if (to === 'dispatched' && !order.tracking_number?.trim()) out.push('Enter the courier tracking / consignment number before dispatching.')
   if (to === 'dispatched' && order.payment_type === 'paid' && order.payment_status && order.payment_status !== 'paid') out.push('Verify the bank transfer before dispatching this order.')
+  if (to === 'completed' && order.delivery_status === 'failed') out.push('The delivery failed. Try the delivery again, or open a return, before completing this order.')
   if (to === 'completed' && order.payment_type === 'cod' && !order.cod_collected_at) out.push('Mark the COD cash as collected before completing this order.')
   if (to === 'cancelled' && !cancelReason?.trim()) out.push('Enter a reason for cancelling.')
   return out

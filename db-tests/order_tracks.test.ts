@@ -210,6 +210,15 @@ describe('delivery track', () => {
     await setStatus(staff, id, 'completed')
     expect(await row(id)).toMatchObject({ delivery_status: 'delivered' })
   })
+  it('an order whose delivery failed cannot be completed until it is tried again', async () => {
+    const id = await readyOrder({ payment_type: 'cod' }); await dispatch(id)
+    await as(staff, 'update public.orders set cod_collected_at=now() where id=$1', [id])
+    await as(staff, "select public.set_delivery($1,'failed','nobody home')", [id])
+    await fails(setStatus(staff, id, 'completed'), /delivery failed/)
+    await as(staff, "select public.set_delivery($1,'in_transit','second try')", [id])
+    await setStatus(staff, id, 'completed')
+    expect(await row(id)).toMatchObject({ status: 'completed', delivery_status: 'delivered' })
+  })
   it('a new order starts not shipped, with nothing delivered or remitted', async () => {
     expect(await row(await create())).toMatchObject({ delivery_status: 'not_shipped', delivered_at: null, cod_remittance_id: null })
   })

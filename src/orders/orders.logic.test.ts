@@ -66,6 +66,11 @@ describe('order transitions', () => {
     expect(transitionBlockers(base, done, 'cancelled')[0]).toMatch(/reason/)
     expect(transitionBlockers(base, done, 'cancelled', 'Changed mind')).toEqual([])
   })
+  it('an order whose delivery failed cannot be completed', () => {
+    const o = { ...base, status: 'dispatched' as const, delivery_status: 'failed' as const }
+    expect(transitionBlockers(o, done, 'completed')[0]).toMatch(/delivery failed/)
+    expect(transitionBlockers({ ...o, delivery_status: 'in_transit' }, done, 'completed')).toEqual([])
+  })
   it('item changes are blocked outside New / In progress and for the last open item', () => {
     expect(itemChangeBlocker('in_progress', { status: 'todo' }, 'done', 2)).toBeNull()
     expect(itemChangeBlocker('in_progress', { status: 'done' }, 'todo', 2)).toBeNull()
