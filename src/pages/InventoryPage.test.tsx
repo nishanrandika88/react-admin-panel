@@ -40,6 +40,7 @@ beforeEach(() => {
     designs: [{ id: 'd1', code: 'D1', name: 'Design One', description: null, print_type_id: 'pt1', archived_at: null }],
     stock_availability: [{ stock_key: 'packing::::::::k1', kind: 'packing', on_hand: '3', reserved: '2' }, { stock_key: 'transfer:d1:ps1', kind: 'transfer', on_hand: '48', reserved: '1' }],
     stock_reservations: [{ id: 'r1', kind: 'packing', stock_key: 'packing::::::::k1', quantity: 2, resolved_at: '2026-12-12T09:00:00Z', orders: { display_id: 'ORD-000007' } }],
+    transfer_movements: [{ id: 'tm1', design_id: 'd1', print_size_id: 'ps1', movement_type: 'receipt', moved_on: '2026-12-11', quantity: '30', supplier_id: null, unit_cost_minor: '120', reason: null, note: null, created_at: '2026-12-11T09:00:00Z' }],
     stock_alerts: [{ stock_key: 'packing::::::::k1', min_qty: 5 }],
     stock_movements: [{ id: 'm1', kind: 'packing', movement_type: 'receipt', moved_on: '2026-12-10', quantity: '10', supplier_id: 's1', unit_cost_minor: '150', reason: null, note: 'First box', packing_item_id: 'k1' }],
   }
@@ -208,6 +209,14 @@ describe('InventoryPage', () => {
     expect(await screen.findByRole('rowheader', { name: 'Bag' })).toBeInTheDocument()
   })
 
+  it('history lists print receipts (kept per artwork and size) with the other deliveries', async () => {
+    renderWithAuth(<InventoryPage />, staff())
+    await screen.findByRole('rowheader', { name: 'Bag' })
+    await tab('History')
+    const row = (await screen.findByText('Prints · Design One · A4')).closest('tr')!
+    expect(row).toHaveTextContent('Received')
+    expect(row).toHaveTextContent('+30')
+  })
   it('history also lists each time a dispatched order used stock, with the order number', async () => {
     renderWithAuth(<InventoryPage />, staff())
     await screen.findByRole('rowheader', { name: 'Bag' })

@@ -265,7 +265,7 @@ export function InventoryPage() {
                     <tr key={id}>
                       <td data-label="Date">{String(m.moved_on)}</td>
                       <td data-label="Type">{m.movement_type === 'receipt' ? 'Received' : 'Adjustment'}</td>
-                      <td data-label="Item">{describeKey(keyFromRow(m), t)}</td>
+                      <td data-label="Item">{m.kind === 'transfer' || m.kind === 'finished' ? describeAvailability({ stock_key: String(m.stock_key), kind: String(m.kind) } as Availability, t, designName) : describeKey(keyFromRow(m), t)}</td>
                       <td data-label="Qty" className="num">{Number(m.quantity) > 0 ? '+' : ''}{String(m.quantity)}</td>
                       <td data-label="Supplier">{m.supplier_id ? String(t.suppliers?.find((s) => s.id === m.supplier_id)?.name ?? '—') : '—'}</td>
                       <td data-label="Cost per unit" className="num">{m.unit_cost_minor === null ? '—' : money(Number(m.unit_cost_minor))}</td>
