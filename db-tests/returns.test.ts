@@ -128,7 +128,7 @@ describe('inspecting a returned parcel', () => {
   it('restock puts an unprinted blank back on the shelf exactly once; a printed piece cannot be restocked', async () => {
     const id = await sentOrder(); const [a, b] = await lineIds(id); const rid = await open(id, [a!, b!]); const [l1, l2] = await retLines(rid)
     const before = await avail(blankKey())
-    await fails(receive(rid, [{ line_id: l1!.id, disposition: 'restock' }, { line_id: l2!.id, disposition: 'restock' }]), /printed piece cannot go back/)
+    await fails(receive(rid, [{ line_id: l1!.id, disposition: 'restock' }, { line_id: l2!.id, disposition: 'restock' }]), /printed piece cannot go back.*ready-made/)
     expect((await one('select status from public.order_returns where id=$1', [rid])).status).toBe('expected')       // nothing half-done
     expect(await avail(blankKey())).toEqual(before)
     await receive(rid, [{ line_id: l1!.id, disposition: 'restock' }, { line_id: l2!.id, disposition: 'scrap', note: 'ink smudged' }])
@@ -215,7 +215,7 @@ describe('ready-made pieces', () => {
     const id = await sentOrder(); const rid = await open(id, await lineIds(id))
     const [plain, printed] = await retLines(rid)
     await fails(receive(rid, [{ line_id: plain!.id, disposition: 'resell' }, { line_id: printed!.id, disposition: 'scrap', note: 'x' }]), /Only a printed piece/)
-    await fails(receive(rid, [{ line_id: plain!.id, disposition: 'restock' }, { line_id: printed!.id, disposition: 'restock' }]), /printed piece cannot go back/)
+    await fails(receive(rid, [{ line_id: plain!.id, disposition: 'restock' }, { line_id: printed!.id, disposition: 'restock' }]), /printed piece cannot go back.*ready-made/)
     const blankBefore = n((await avail(blankKey()))!.on_hand)
     await receive(rid, [{ line_id: plain!.id, disposition: 'restock' }, { line_id: printed!.id, disposition: 'resell' }])
     const keys = await fin()
