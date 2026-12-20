@@ -60,6 +60,7 @@ export function OrderFormPage({ mode }: { mode: 'create' | 'edit' }) {
         id: i.id, category_id: i.category_id ?? '', product_id: i.product_id ?? '', variant_id: i.variant_id ?? '', color_id: i.color_id,
         gsm_id: i.gsm_id ?? '', fabric_id: i.fabric_id ?? '', importer_id: i.importer_id ?? '', size_id: i.size_id ?? '',
         prints: (i.prints ?? []).map((p) => ({ design_id: p.design_id, print_size_id: p.print_size_id, print_location_id: p.print_location_id })),
+        use_ready_made: !!i.use_ready_made,
         packing: i.packing.map((p) => ({ packing_item_id: p.packing_item_id, quantity: String(p.quantity) })),
         tshirt_manual: mm(i.tshirt_manual_minor), print_manual: mm(i.print_manual_minor), packaging_manual: mm(i.packaging_manual_minor),
         manual_reason: i.manual_reason ?? '', design_option: i.design_option ?? '', design_id: i.design_id ?? '', design_source: i.design_source

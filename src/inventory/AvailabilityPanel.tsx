@@ -10,6 +10,11 @@ import { describeKey, type StockKey } from './stock'
 export function describeAvailability(a: Availability, t: Record<string, Row[]>, designName: (id: string) => string): string {
   const p = a.stock_key.split(':')
   if (p[0] === 'transfer') return `Prints · ${designName(p[1] ?? '')} · ${String(t.print_sizes?.find((x) => x.id === p[2])?.name ?? '?')}`
+  if (p[0] === 'finished') {
+    const garment = describeKey({ kind: 'blank', variant_id: p[1] ?? '', color_id: p[2] ?? '', gsm_id: p[3] ?? '', fabric_id: p[4] ?? '', size_id: p[5] ?? '', print_type_id: '', print_size_id: '', packing_item_id: '' }, t)
+    const prints = (p[6] ?? '').split(',').filter(Boolean).map((x) => { const [d, sz, loc] = x.split('.'); return `${designName(d ?? '')} ${String(t.print_sizes?.find((y) => y.id === sz)?.name ?? '?')} ${String(t.print_locations?.find((y) => y.id === loc)?.name ?? '?')}` })
+    return `Ready-made · ${garment} · ${prints.join(' + ')}`
+  }
   const key: StockKey = a.kind === 'packing'
     ? { kind: 'packing', variant_id: '', color_id: '', gsm_id: '', fabric_id: '', size_id: '', print_type_id: '', print_size_id: '', packing_item_id: p[8] ?? '' }
     : { kind: 'blank', variant_id: p[1] ?? '', color_id: p[2] ?? '', gsm_id: p[3] ?? '', fabric_id: p[4] ?? '', size_id: p[5] ?? '', print_type_id: '', print_size_id: '', packing_item_id: '' }
@@ -54,7 +59,7 @@ function ReceiveTransfers({ today, tables }: { today: string; tables: Record<str
 export function AvailabilityPanel({ tables, today }: { tables: Record<string, Row[]>; today: string }) {
   const q = useAvailability()
   const cat = useCatalog()
-  const [filter, setFilter] = useState<'all' | 'blank' | 'transfer' | 'packing'>('all')
+  const [filter, setFilter] = useState<'all' | 'blank' | 'transfer' | 'finished' | 'packing'>('all')
   const [shortOnly, setShortOnly] = useState(false)
   const name = (id: string) => cat.data?.designs.find((d) => d.id === id)?.name ?? '?'
   const rows = useMemo(() => (q.data ?? []).map((a) => ({ a, label: describeAvailability(a, tables, name) }))
@@ -67,7 +72,7 @@ export function AvailabilityPanel({ tables, today }: { tables: Record<string, Ro
       <div className="inline-form">
         <div className="field"><label htmlFor="av-kind">Show</label>
           <select id="av-kind" value={filter} onChange={(e) => setFilter(e.target.value as typeof filter)}>
-            <option value="all">Everything</option><option value="blank">Blank garments</option><option value="transfer">Prints (by artwork)</option><option value="packing">Packing</option></select></div>
+            <option value="all">Everything</option><option value="blank">Blank garments</option><option value="transfer">Prints (by artwork)</option><option value="finished">Ready-made pieces</option><option value="packing">Packing</option></select></div>
         <label className="check"><input type="checkbox" checked={shortOnly} onChange={(e) => setShortOnly(e.target.checked)} /> Only lines that are short</label>
       </div>
       {q.isPending ? <LoadingState label="Loading availability…" /> : q.isError ? <ErrorState message={(q.error as Error).message} onRetry={() => void q.refetch()} />

@@ -67,6 +67,7 @@ const setStatus = (user: string, id: string, status: string, extra = '') => as(u
 
 const items = async (id: string) => (await db.query<Row>('select * from public.order_items where order_id=$1 order by line_no', [id])).rows
 const uuid = () => crypto.randomUUID()
+const n = (x: unknown) => Number(x)
 const blankKey = () => `blank:${R.variant}:${R.white}:${R.gsm190}:${R.cotton}:${R.S}:::`
 /** a sent order: item 1 unprinted, item 2 printed (DTF). payment_type decides how it is paid. */
 async function sentOrder(o: Row = {}) {
@@ -82,7 +83,7 @@ const open = (orderId: string, itemIds: string[], o: { kind?: string; reason?: s
   as<{ open_return: string }>(o.by ?? staff, 'select public.open_return($1,$2::public.return_kind,$3,$4::uuid[],$5)', [orderId, o.kind ?? 'customer_return', o.reason ?? 'too small', itemIds, o.key ?? uuid()]).then((r) => r.rows[0]!.open_return)
 const retLines = async (rid: string) => (await db.query<Row>('select rl.* from public.return_lines rl join public.order_items oi on oi.id=rl.order_item_id where rl.return_id=$1 order by oi.line_no', [rid])).rows
 const receive = (rid: string, lines: unknown[], on = '2026-12-10', by = staff) => as(by, 'select public.receive_return($1,$2::jsonb,$3)', [rid, JSON.stringify(lines), on])
-const avail = async (key: string) => (await db.query<Row>('select on_hand, available, on_hold from public.stock_availability where stock_key=$1', [key])).rows[0]
+const avail = async (key: string) => (await db.query<Row>('select on_hand, available, on_hold, reserved from public.stock_availability where stock_key=$1', [key])).rows[0]
 
 describe('opening a return', () => {
   it('only a sent order can have a return; items must belong to it, be live, and be returned once', async () => {
@@ -143,7 +144,7 @@ describe('inspecting a returned parcel', () => {
     const id = await sentOrder(); const rid = await open(id, await lineIds(id)); const [l1, l2] = await retLines(rid)
     await fails(receive(rid, [{ line_id: l1!.id, disposition: 'restock' }]), /Every item.*must be inspected/)
     await fails(receive(rid, [{ line_id: l1!.id, disposition: 'scrap' }, { line_id: l2!.id, disposition: 'hold', note: 'x' }]), /Say why/)
-    await fails(receive(rid, [{ line_id: l1!.id, disposition: 'maybe' }, { line_id: l2!.id, disposition: 'hold', note: 'x' }]), /Choose restock, scrap or hold/)
+    await fails(receive(rid, [{ line_id: l1!.id, disposition: 'maybe' }, { line_id: l2!.id, disposition: 'hold', note: 'x' }]), /Choose what to do with every item/)
     await fails(receive(rid, [{ line_id: l1!.id, disposition: 'restock' }, { line_id: l2!.id, disposition: 'hold', note: 'x' }], '2999-01-01'), /not in the future/)
     await fails(receive(rid, [{ line_id: l1!.id, disposition: 'restock' }, { line_id: l1!.id, disposition: 'restock' }]), /listed twice/)
   })
@@ -155,7 +156,7 @@ describe('inspecting a returned parcel', () => {
     expect(Number((await avail(blankKey()))!.available)).toBe(Number(base?.available ?? 0))        // held pieces never count as available
     await fails(as(staff, "select public.resolve_hold($1,'restock','x')", [l2!.id]), /printed piece/)
     await fails(as(staff, "select public.resolve_hold($1,'restock',' ')", [l1!.id]), /Enter a note/)
-    await fails(as(staff, "select public.resolve_hold($1,'hold','x')", [l1!.id]), /Choose restock or scrap/)
+    await fails(as(staff, "select public.resolve_hold($1,'hold','x')", [l1!.id]), /Choose restock, resell or scrap/)
     await as(staff, "select public.resolve_hold($1,'restock','washed, fine')", [l1!.id])
     await as(staff, "select public.resolve_hold($1,'scrap','peeling')", [l2!.id])
     const done = await avail(blankKey())
@@ -205,5 +206,50 @@ describe('refunds', () => {
     expect((await as(staff, 'select * from public.order_refunds')).rows).toHaveLength(1)
     await as(staff, "select public.cancel_return($1,'x')", [rid])
     await fails(refund(other, rid, 1000), /was cancelled/)
+  })
+})
+
+describe('ready-made pieces', () => {
+  const fin = async () => (await db.query<Row>('select stock_key from public.finished_movements')).rows.map((x) => x.stock_key as string)
+  it('a printed piece in good condition can be kept as ready-made; an unprinted one cannot, and a printed one never goes back as a blank', async () => {
+    const id = await sentOrder(); const rid = await open(id, await lineIds(id))
+    const [plain, printed] = await retLines(rid)
+    await fails(receive(rid, [{ line_id: plain!.id, disposition: 'resell' }, { line_id: printed!.id, disposition: 'scrap', note: 'x' }]), /Only a printed piece/)
+    await fails(receive(rid, [{ line_id: plain!.id, disposition: 'restock' }, { line_id: printed!.id, disposition: 'restock' }]), /printed piece cannot go back/)
+    const blankBefore = n((await avail(blankKey()))!.on_hand)
+    await receive(rid, [{ line_id: plain!.id, disposition: 'restock' }, { line_id: printed!.id, disposition: 'resell' }])
+    const keys = await fin()
+    expect(keys).toHaveLength(1)
+    expect(keys[0]).toMatch(/^finished:/)
+    expect(n((await avail(keys[0]!))!.on_hand)).toBe(1)
+    expect(n((await avail(blankKey()))!.on_hand)).toBe(blankBefore + 1)                  // only the unprinted shirt went back as a blank
+  })
+  it('a held piece can later be resold; an admin can write ready-made pieces off with a reason', async () => {
+    const id = await sentOrder(); const rid = await open(id, [(await lineIds(id))[1]!])
+    const [printed] = await retLines(rid)
+    await receive(rid, [{ line_id: printed!.id, disposition: 'hold', note: 'check the print' }])
+    await as(staff, "select public.resolve_hold($1,'resell','print is fine')", [printed!.id])
+    const key = (await fin())[0]!
+    await fails(as(staff, "select public.adjust_ready_made($1,-1,'peeling')", [key]), /administrator/)
+    await as(admin, "select public.adjust_ready_made($1,-1,'peeling')", [key])
+    expect(n((await avail(key))!.on_hand)).toBe(0)
+    await fails(as(admin, "select public.adjust_ready_made($1,-1,'')", [key]))
+  })
+  it('an order line can use a ready-made piece: it is held at save instead of a blank shirt and new prints, and used up at dispatch', async () => {
+    const id = await sentOrder(); const rid = await open(id, [(await lineIds(id))[1]!])
+    const [printed] = await retLines(rid)
+    await receive(rid, [{ line_id: printed!.id, disposition: 'resell' }])
+    const key = (await fin())[0]!
+    const before = n((await avail(blankKey()))?.reserved ?? 0)
+    const id2 = await create([itemJson({ use_ready_made: true })])
+    expect(n((await avail(key))!.reserved)).toBe(1)
+    expect(n((await avail(blankKey()))?.reserved ?? 0)).toBe(before)             // no blank shirt held
+    expect((await db.query('select * from public.stock_reservations where order_id=$1 and kind=$2', [id2, 'transfer'])).rows).toHaveLength(0)
+    await fails(create([noPrint({ use_ready_made: true })]), /has prints/)
+    await as(staff, "update public.order_items set status='done' where order_id=$1", [id2])
+    for (const s of ['in_progress', 'ready']) await setStatus(staff, id2, s)
+    await as(staff, "select public.verify_payment($1,'SLIP-2')", [id2])
+    await setStatus(staff, id2, 'dispatched', ", tracking_number='CN-2'")
+    expect(n((await avail(key))!.on_hand)).toBe(0)
   })
 })

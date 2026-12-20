@@ -452,3 +452,11 @@ Migration `20261220000100_multi_print_lines.sql`.
 - **Removed as unwanted.** "Print work" stock (counted by print type and size, a second way to count prints), pre-made products (sellable products, variants and SKUs), recipes and the product-based order line, and the Products page. The page is now **Artworks**: the pictures you give the print suppliers, each with its print technique. The `recipe_line_id` column stays on `stock_reservations` (always empty) because the production step copies it; it can be dropped later.
 - **Where prints are bought.** Purchase orders and Availability ("Receive prints") already count prints per artwork and print size; only the wording changed (Prints, Artwork).
 - **Not changed.** Prices, courier, margin, payment, delivery, returns and production keep working as before.
+
+## Production removed, supplier costs remembered, returned printed shirts kept as ready-made
+
+Migrations `20261220000200` to `20261220000500`.
+
+- **Production page removed.** The press queue, QC, rework and scrap steps were never switched on and the shop presses and sends in one go. Tables `production_jobs` / `production_events`, the setting `production_tracking` and the reservation links to them are dropped. Order and item statuses are unchanged.
+- **Supplier items tab removed.** Placing a purchase order now remembers each line's supplier code and cost for that supplier (`place_purchase_order` upserts `supplier_items`), so the next order starts from the last price. There is nothing to maintain by hand.
+- **Returns: printed pieces.** A returned shirt that is **unprinted** goes back on the shelf as a blank. A **printed** shirt can never go back as a blank (the print cannot be taken off). If it is in good condition it is **kept as a ready-made piece** (disposition `resell`; also available when resolving a held piece); otherwise it is **scrapped** with a reason. Ready-made stock is counted in `finished_movements` per garment + exact prints (key `finished:...`) and appears in Availability ("Ready-made pieces"). An order line can tick "Use a ready-made piece": it then holds that piece instead of a blank shirt and new prints. Writing off a ready-made piece is an admin adjustment with a reason (`adjust_ready_made`).

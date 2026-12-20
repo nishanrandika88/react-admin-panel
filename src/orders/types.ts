@@ -98,6 +98,7 @@ export interface OrderItem {
   fabric_id: string | null
   importer_id: string | null
   /** the prints on this garment, as saved (with the price each had) */
+  use_ready_made?: boolean
   prints: { design_id: string; design_name: string; print_type_id: string; print_size_id: string; print_location_id: string; unit_price_minor: number | null }[]
   packing: { packing_item_id: string; name: string; quantity: number; unit_price_minor: number | null }[]
   tshirt_price_minor: number | null

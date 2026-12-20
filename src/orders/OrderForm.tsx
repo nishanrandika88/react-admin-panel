@@ -3,7 +3,7 @@ import { Check, Plus, Trash2, X } from 'lucide-react'
 import { useId, useMemo, useState, type ReactNode } from 'react'
 import { useFieldArray, useForm, useWatch, type Control, type FieldErrors, type Resolver, type UseFormRegister, type UseFormSetValue } from 'react-hook-form'
 import { useCustomerByPhone } from '../customers/api'
-import { orderNeeds, shortages } from './needs'
+import { orderNeeds, readyMadeKey, shortages } from './needs'
 import { InfoTip } from '../components/InfoTip'
 import { Panel } from '../components/Panel'
 import { Field } from '../components/Field'
@@ -105,7 +105,8 @@ function ReturningCustomer({ phone, name, address, onUse }: { phone: string; nam
   )
 }
 
-function ItemCard({ index, canRemoveNow, tables, control, register, setValue, errors, onRemove, currency }: {
+function ItemCard({ index, canRemoveNow, tables, control, register, setValue, errors, onRemove, currency, stock }: {
+  stock?: Map<string, number>
   index: number; canRemoveNow: boolean; tables: Tables; control: Control<OrderFormValues>; register: UseFormRegister<OrderFormValues>
   setValue: UseFormSetValue<OrderFormValues>; errors: FieldErrors<OrderFormValues>; onRemove: () => void; currency: { code: string; digits: number }
 }) {
@@ -223,6 +224,12 @@ function ItemCard({ index, canRemoveNow, tables, control, register, setValue, er
           )
         })}
         {prints.length === 0 && <p className="muted">No print: a plain shirt.</p>}
+        {(() => {
+          const rk = item ? readyMadeKey(item) : null
+          const have = rk && stock ? (stock.get(rk) ?? 0) : 0
+          if (!rk || (have < 1 && !item?.use_ready_made)) return null
+          return <label className="check"><input type="checkbox" {...register(`items.${index}.use_ready_made`)} /> {`Use a ready-made piece (${have} in stock)`}</label>
+        })()}
         <button type="button" className="btn btn--add btn--small" onClick={() => setValue(`items.${index}.prints`, [...prints, { design_id: '', print_size_id: '', print_location_id: '' }], { shouldDirty: true })}><Plus size={14} aria-hidden="true" />Add a print</button>
       </div>
 
@@ -349,7 +356,7 @@ export function OrderForm({ mode, defaults, tables, currency, marginPercent, tod
             {itemsLocked && <p className="notice">Items cannot be changed while the order is Ready or Dispatched. Move it back to In progress first. You can still edit the order details and courier.</p>}
             <fieldset disabled={itemsLocked} className="bare">
               {fields.map((f, i) => (
-                <ItemCard key={f.id} index={i} tables={tables} control={control} register={register} setValue={setValue} errors={errors} currency={currency}
+                <ItemCard key={f.id} index={i} tables={tables} control={control} register={register} setValue={setValue} errors={errors} currency={currency} stock={stock}
                   canRemoveNow={active.length > 1 || !!items[i]?.cancel}
                   onRemove={() => (items[i]?.id ? setValue(`items.${i}.cancel`, true) : remove(i))} />
               ))}

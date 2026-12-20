@@ -58,6 +58,7 @@ export function ReturnCard({ ret, lines, refunds, tables, isAdmin, today, digits
                   <select id={`d-${l.id}`} value={pick[l.id]?.d ?? ''} onChange={(e) => setPick((p) => ({ ...p, [l.id]: { d: e.target.value as Disposition | '', note: p[l.id]?.note ?? '' } }))}>
                     <option value="">Choose…</option>
                     <option value="restock" disabled={l.printed || !l.stock_key}>{l.printed ? 'Back on the shelf (not for printed pieces)' : DISPOSITION_LABEL.restock}</option>
+                    <option value="resell" disabled={!l.printed}>{l.printed ? 'Keep as a ready-made piece (good condition)' : 'Ready-made (printed pieces only)'}</option>
                     <option value="hold">{DISPOSITION_LABEL.hold}</option><option value="scrap">{DISPOSITION_LABEL.scrap}</option>
                   </select></div>
                 <div className="field"><label htmlFor={`n-${l.id}`}>{`Condition note, item ${l.order_items?.line_no ?? ''} (needed for scrap or hold)`}</label>
@@ -76,6 +77,7 @@ export function ReturnCard({ ret, lines, refunds, tables, isAdmin, today, digits
                   <input id={`h-${l.id}`} maxLength={300} value={hold[l.id] ?? ''} onChange={(e) => setHold((p) => ({ ...p, [l.id]: e.target.value }))} /></div>
                 <div className="row-actions">
                   {!l.printed && l.stock_key && <button type="button" className="btn" disabled={w.isPending || !(hold[l.id] ?? '').trim()} onClick={() => void go({ op: 'resolve', lineId: l.id, to: 'restock', note: hold[l.id]! })}>{`Put item ${l.order_items?.line_no ?? ''} back on the shelf`}</button>}
+                  {l.printed && <button type="button" className="btn" disabled={w.isPending || !(hold[l.id] ?? '').trim()} onClick={() => void go({ op: 'resolve', lineId: l.id, to: 'resell', note: hold[l.id]! })}>{`Keep item ${l.order_items?.line_no ?? ''} as a ready-made piece`}</button>}
                   <button type="button" className="btn" disabled={w.isPending || !(hold[l.id] ?? '').trim()} onClick={() => void go({ op: 'resolve', lineId: l.id, to: 'scrap', note: hold[l.id]! })}>{`Scrap item ${l.order_items?.line_no ?? ''}`}</button>
                 </div>
               </div>

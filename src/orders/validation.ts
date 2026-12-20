@@ -29,6 +29,8 @@ export interface ItemFormValues {
   size_id: string
   /** any number of prints: artwork + print size + place on the garment */
   prints: PrintLine[]
+  /** use a ready-made piece (a returned printed shirt) instead of a blank shirt and new prints */
+  use_ready_made?: boolean
   packing: PackingLine[]
   tshirt_manual: string
   print_manual: string
@@ -201,6 +203,7 @@ export function toSavePayload(v: OrderFormValues, minorDigits: number, tables: T
       category_id: i.category_id || null, product_id: i.product_id, variant_id: i.variant_id, color_id: i.color_id, gsm_id: i.gsm_id, fabric_id: i.fabric_id,
       importer_id: i.importer_id || null, size_id: i.size_id,
       prints: i.prints.map((p) => ({ design_id: p.design_id, print_size_id: p.print_size_id, print_location_id: p.print_location_id })),
+      use_ready_made: !!i.use_ready_made && i.prints.length > 0,
       packing: i.packing.filter((p) => p.packing_item_id).map((p) => ({ packing_item_id: p.packing_item_id, quantity: Number(p.quantity) })),
       tshirt_manual_minor: manual(q.tshirt.state, i.tshirt_manual), print_manual_minor: manual(q.print.state, i.print_manual),
       packaging_manual_minor: manual(q.packaging.state, i.packaging_manual), manual_reason: usesManual ? i.manual_reason.trim() || null : null,

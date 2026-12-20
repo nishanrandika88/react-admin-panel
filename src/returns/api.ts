@@ -7,8 +7,8 @@ import { explainOrderError, ORDERS_KEY } from '../orders/api'
 export const RETURNS_KEY = ['returns'] as const
 export class ReturnError extends Error {}
 
-export type Disposition = 'restock' | 'scrap' | 'hold'
-export const DISPOSITION_LABEL: Record<Disposition, string> = { restock: 'Back on the shelf', scrap: 'Scrap', hold: 'On hold' }
+export type Disposition = 'restock' | 'resell' | 'scrap' | 'hold'
+export const DISPOSITION_LABEL: Record<Disposition, string> = { restock: 'Back on the shelf', resell: 'Kept as a ready-made piece', scrap: 'Scrap', hold: 'On hold' }
 export const KIND_LABEL = { customer_return: 'Customer return', failed_delivery: 'Failed delivery' } as const
 export const RETURN_STATUS_LABEL = { expected: 'Waiting for the parcel', received: 'Received', cancelled: 'Cancelled' } as const
 
@@ -43,7 +43,7 @@ export const useReturns = () => useQuery({
 export type ReturnOp =
   | { op: 'open'; orderId: string; kind: OrderReturn['kind']; reason: string; itemIds: string[]; clientKey: string }
   | { op: 'receive'; returnId: string; lines: { line_id: string; disposition: Disposition; note: string }[]; receivedOn: string }
-  | { op: 'resolve'; lineId: string; to: 'restock' | 'scrap'; note: string }
+  | { op: 'resolve'; lineId: string; to: 'restock' | 'resell' | 'scrap'; note: string }
   | { op: 'cancel'; returnId: string; reason: string }
   | { op: 'refund'; orderId: string; returnId: string | null; amountMinor: number; reference: string; refundedOn: string; note: string; clientKey: string }
 
