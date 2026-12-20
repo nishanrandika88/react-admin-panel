@@ -32,9 +32,9 @@ describe('app shell', () => {
     renderWithAuth(<App />, signedIn(adminProfile))
     const nav = screen.getByRole('navigation', { name: 'Primary' })
     const headings = [...nav.querySelectorAll('.nav__label')].map((e) => e.textContent)
-    expect(headings).toEqual(['Overview', 'Products', 'Purchasing', 'Stock', 'Production', 'Orders', 'Settings'])
+    expect(headings).toEqual(['Overview', 'Products', 'Purchasing', 'Stock', 'Orders', 'Settings'])
     const lists = [...nav.querySelectorAll('ul')].map((ul) => [...ul.querySelectorAll('a')].map((a) => a.textContent))
-    expect(lists).toEqual([['Dashboard'], ['Artworks', 'Price list'], ['Purchasing'], ['Inventory'], ['Production'], ['Orders', 'Returns', 'COD cash', 'Customers'], ['Reference data', 'Users', 'Settings']])
+    expect(lists).toEqual([['Dashboard'], ['Artworks', 'Price list'], ['Purchasing'], ['Inventory'], ['Orders', 'Returns', 'COD cash', 'Customers'], ['Reference data', 'Users', 'Settings']])
   })
 
   it('staff never see an empty group', () => {
