@@ -321,14 +321,20 @@ describe('status transitions', () => {
   })
   it('rejects skipped or backward moves', async () => {
     const id = await create()
-    await fails(setStatus(staff, id, 'ready'), /cannot move from new to ready/)
     await fails(setStatus(staff, id, 'completed'), /cannot move from new to completed/)
     await setStatus(staff, id, 'in_progress')
     await fails(setStatus(staff, id, 'new'), /cannot move/)
   })
+  it('an order goes straight from New to Ready (no In progress step) and back to New to be changed', async () => {
+    const id = await create()
+    await fails(setStatus(staff, id, 'ready'), /still To Do/)
+    await as(staff, "update public.order_items set status='done' where order_id=$1", [id])
+    await setStatus(staff, id, 'ready')
+    await setStatus(staff, id, 'new')
+    expect((await row(id)).status).toBe('new')
+  })
   it('Ready needs every item Done; Dispatched needs tracking; COD completion needs cash collected', async () => {
     const id = await create([noPrint(), noPrint()], orderJson({ payment_type: 'cod' }))
-    await setStatus(staff, id, 'in_progress')
     await fails(setStatus(staff, id, 'ready'), /2 still To Do/)
     await as(staff, "update public.order_items set status='done' where order_id=$1", [id])
     await setStatus(staff, id, 'ready')

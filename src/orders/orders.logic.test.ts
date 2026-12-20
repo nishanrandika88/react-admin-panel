@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest'
 import { cleanSearchText, DEFAULT_PARAMS, parseListParams, rangeError, searchFilter, toSearchParams } from './search'
 import { itemsTotal, orderTotal, parseMoney } from './totals'
-import { canTransition, itemChangeBlocker, ORDER_TRANSITIONS, transitionBlockers } from './transitions'
+import { canTransition, itemChangeBlocker, offeredMoves, ORDER_TRANSITIONS, transitionBlockers } from './transitions'
 import { isValidPhone, makeOrderSchema, toSavePayload, type OrderFormValues } from './validation'
 import { priceKey as priceKeyOf } from './quote'
 import { form, item, tables } from './testFixtures'
@@ -33,9 +33,13 @@ describe('order transitions', () => {
   const done = [{ status: 'done' as const }]
   it('matches the allowed table and nothing leaves a finished order', () => {
     expect(canTransition('new', 'in_progress')).toBe(true)
-    expect(canTransition('new', 'ready')).toBe(false)
+    expect(canTransition('new', 'ready')).toBe(true)          // no In progress step needed
     expect(canTransition('in_progress', 'new')).toBe(false)
     expect(canTransition('ready', 'in_progress')).toBe(true)
+    expect(canTransition('ready', 'new')).toBe(true)
+    expect(offeredMoves('new')).toEqual(['ready'])
+    expect(offeredMoves('ready')).toEqual(['new', 'dispatched'])
+    expect(offeredMoves('in_progress')).toEqual(['ready'])    // an order already in progress can still go on
     for (const s of ORDER_STATUSES) {
       expect(ORDER_TRANSITIONS[s].includes(s)).toBe(false)
       expect(canTransition('completed', s) || canTransition('cancelled', s)).toBe(false)
@@ -65,7 +69,7 @@ describe('order transitions', () => {
   it('item changes are blocked outside New / In progress and for the last open item', () => {
     expect(itemChangeBlocker('in_progress', { status: 'todo' }, 'done', 2)).toBeNull()
     expect(itemChangeBlocker('in_progress', { status: 'done' }, 'todo', 2)).toBeNull()
-    expect(itemChangeBlocker('ready', { status: 'todo' }, 'done', 2)).toMatch(/back to In progress/)
+    expect(itemChangeBlocker('ready', { status: 'todo' }, 'done', 2)).toMatch(/back to New/)
     expect(itemChangeBlocker('completed', { status: 'todo' }, 'done', 2)).toMatch(/completed/)
     expect(itemChangeBlocker('new', { status: 'cancelled' }, 'todo', 2)).toMatch(/not allowed/)
     expect(itemChangeBlocker('new', { status: 'todo' }, 'cancelled', 1)).toMatch(/last open item/)

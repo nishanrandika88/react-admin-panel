@@ -1,10 +1,13 @@
 import type { ItemStatus, Order, OrderItem, OrderStatus } from './types'
 
+/** The moves the screen offers: "In progress" is only a way station that did nothing, so it is not offered any more (orders already in it can still go on to Ready). */
+export const offeredMoves = (from: OrderStatus): OrderStatus[] => ORDER_TRANSITIONS[from].filter((s) => s !== 'cancelled' && s !== 'in_progress')
+
 /** Allowed order moves. Mirrors public.order_transition_allowed(); the database enforces it regardless of this UI. */
 export const ORDER_TRANSITIONS: Record<OrderStatus, OrderStatus[]> = {
-  new: ['in_progress', 'cancelled'],
+  new: ['in_progress', 'ready', 'cancelled'],
   in_progress: ['ready', 'cancelled'],
-  ready: ['in_progress', 'dispatched', 'cancelled'],
+  ready: ['new', 'in_progress', 'dispatched', 'cancelled'],
   dispatched: ['completed', 'cancelled'],
   completed: [],
   cancelled: [],
@@ -42,7 +45,7 @@ export const ITEM_TRANSITIONS: Record<ItemStatus, ItemStatus[]> = { todo: ['done
 export function itemChangeBlocker(orderStatus: OrderStatus, item: Pick<OrderItem, 'status'>, to: ItemStatus, activeItems: number): string | null {
   if (!ITEM_TRANSITIONS[item.status].includes(to)) return 'That change is not allowed for this item.'
   if (orderStatus === 'completed' || orderStatus === 'cancelled') return `The order is ${orderStatus}, so its items cannot be changed.`
-  if (orderStatus === 'ready' || orderStatus === 'dispatched') return 'Move the order back to In progress before changing items.'
+  if (orderStatus === 'ready' || orderStatus === 'dispatched') return 'Move the order back to New before changing items.'
   if (to === 'cancelled' && activeItems <= 1) return 'This is the last open item. Cancel the whole order instead.'
   return null
 }

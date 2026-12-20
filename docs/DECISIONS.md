@@ -467,3 +467,10 @@ Migration `20261220000600_one_picture.sql`.
 
 - **One picture.** An artwork is the file given to the print supplier, so it has one picture (was up to 12 with types, cover and ordering). The picture panel is now: choose a picture, or remove it to add another. The database refuses a second live picture. The old cover and reorder functions stay but are unused.
 - **Compression.** The browser shrinks a picture before upload (`src/products/compress.ts`): longest side 1600 px, WebP at 80%, transparency kept. The original is used when it is already smaller or cannot be decoded; the usual type and size checks still run on what is uploaded.
+
+## Orders go straight from New to Ready
+
+Migration `20261220000700_order_new_to_ready.sql`.
+
+- **Why.** "Mark as In progress" was an extra click that did nothing (no stock, payment or price effect), and staff could not tell what it meant.
+- **Now.** New -> Ready once every item is Done; Ready -> New to change items again. The Move this order on panel says what the next step is. The In progress status and its moves stay valid in the database, so orders already in that state can carry on, but the screen no longer offers it.

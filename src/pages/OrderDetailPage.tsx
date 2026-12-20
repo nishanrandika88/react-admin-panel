@@ -12,8 +12,8 @@ import { TracksPanel } from '../orders/TracksPanel'
 import { useReturns } from '../returns/api'
 import { ReturnCard } from '../returns/ReturnCard'
 import { StartReturn, takenItems } from '../returns/StartReturn'
-import { itemChangeBlocker, itemsEditable, ORDER_TRANSITIONS, isFinished, transitionBlockers } from '../orders/transitions'
-import { DESIGN_SOURCE_LABEL, ITEM_STATUS_LABEL, ORDER_STATUS_LABEL, PAYMENT_LABEL, TRACKING_LABEL, type OrderStatus } from '../orders/types'
+import { itemChangeBlocker, itemsEditable, offeredMoves, isFinished, transitionBlockers } from '../orders/transitions'
+import { DESIGN_SOURCE_LABEL, ITEM_STATUS_LABEL, ORDER_STATUS_LABEL, PAYMENT_LABEL, TRACKING_LABEL } from '../orders/types'
 import { StatusBadge } from './OrdersPage'
 import { Panel } from '../components/Panel'
 import { ArrowLeft, Pencil } from 'lucide-react'
@@ -65,7 +65,7 @@ export function OrderDetailPage() {
     setError(null)
     try { await action.mutateAsync(p); return true } catch (e) { setError((e as Error).message); return false }
   }
-  const moves = ORDER_TRANSITIONS[o.status].filter((s): s is OrderStatus => s !== 'cancelled')
+  const moves = offeredMoves(o.status)
   const confirmCancel = async () => {
     if (await run({ kind: 'status', status: 'cancelled', cancelReason: reason })) { setCancelling(false); setReason('') }
   }
@@ -183,13 +183,19 @@ export function OrderDetailPage() {
 
       {!finished && (
         <Panel id="act" title="Move this order on" summary={`Now ${ORDER_STATUS_LABEL[o.status]}`}>
+          <p className="muted">{({
+            new: 'Press and finish every item, tick each one Done, then mark the order Ready.',
+            in_progress: 'Tick every item Done, then mark the order Ready.',
+            ready: 'Verify the payment and enter the tracking number, then mark it Dispatched.',
+            dispatched: 'When the customer has it (and COD cash is collected), mark it Completed.',
+          } as Record<string, string>)[o.status] ?? ''}</p>
           {moves.map((to) => {
             const why = transitionBlockers(o, items, to)
             return (
               <div key={to} className="action-row">
                 <button type="button" className="btn btn--primary" disabled={why.length > 0 || action.isPending} aria-describedby={why.length ? `why-${to}` : undefined}
                   onClick={() => void run({ kind: 'status', status: to })}>
-                  {to === 'in_progress' && o.status === 'ready' ? 'Move back to In progress' : `Mark as ${ORDER_STATUS_LABEL[to]}`}
+                  {to === 'new' ? 'Move back to New to change items' : `Mark as ${ORDER_STATUS_LABEL[to]}`}
                 </button>
                 {why.length > 0 && <span id={`why-${to}`} className="muted">{why[0]}</span>}
               </div>
