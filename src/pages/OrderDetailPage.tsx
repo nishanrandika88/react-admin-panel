@@ -54,9 +54,6 @@ export function OrderDetailPage() {
   const detailLine = (it: (typeof items)[number]) => it.style_id
     ? <>{colorName(it.color_id)} · {it.size_label}</>
     : <>{colorName(it.color_id)} · {nameOf('sizes', it.size_id, 'label')} · {nameOf('gsm_options', it.gsm_id, 'label')} GSM · {nameOf('fabrics', it.fabric_id)}</>
-  const printLine = (it: (typeof items)[number]) => it.style_id ? null
-    : <div className="muted">{(it.prints ?? []).length === 0 ? 'No print'
-        : `Prints: ${it.prints.map((p) => `${p.design_name} · ${nameOf('print_sizes', p.print_size_id)} · ${nameOf('print_locations', p.print_location_id)}`).join('; ')}`}</div>
   const returnsOf = (returns.data?.returns ?? []).filter((r) => r.order_id === o.id)
   const activeCount = items.filter((i) => i.status !== 'cancelled').length
   const finished = isFinished(o.status)
@@ -112,51 +109,40 @@ export function OrderDetailPage() {
 
       <Panel id="items-h" title="Items" summary={`${activeCount} of ${items.length} item${items.length === 1 ? '' : 's'} active`}>
         <div className="stack">
-        <div className="table-wrap">
-          <table className="cards-on-phone">
-            <caption className="sr-only">Items in {o.display_id}</caption>
-            <thead><tr><th scope="col">No.</th><th scope="col">Product</th><th scope="col">Colour / size</th><th scope="col">Design</th><th scope="col">Status</th><th scope="col" className="num">Price</th><th scope="col"><span className="sr-only">Actions</span></th></tr></thead>
-            <tbody>
-              {items.map((it) => {
-                const toggle = it.status === 'done' ? 'todo' : 'done'
-                const blockToggle = it.status === 'cancelled' ? 'x' : itemChangeBlocker(o.status, it, toggle, activeCount)
-                const blockCancel = it.status === 'cancelled' ? 'x' : itemChangeBlocker(o.status, it, 'cancelled', activeCount)
-                return (
-                  <tr key={it.id} className={it.status === 'cancelled' ? 'row--cancelled' : undefined}>
-                    <td data-label="No.">{it.line_no}</td>
-                    <td data-label="Product">{productLine(it)}</td>
-                    <td data-label="Colour / size">{detailLine(it)}{printLine(it)}</td>
-                    <td data-label="Design">{DESIGN_SOURCE_LABEL[it.design_source]}{it.design_id ? ` · ID ${it.design_id}` : ''}{it.design_option ? <div className="muted">{it.design_option}</div> : null}</td>
-                    <td data-label="Status"><span className={`badge badge--item-${it.status}`}>{ITEM_STATUS_LABEL[it.status]}</span></td>
-                    <td data-label="Price" className="num">{money(it.price_minor)}
-                      {it.style_id ? null : (
-                        <div className="muted">
-                          T-shirt {money(it.tshirt_price_minor ?? 0)}{it.tshirt_manual_minor !== null ? ' (manual)' : ''} · Print {money(it.print_price_minor ?? 0)}{it.print_manual_minor !== null ? ' (manual)' : ''} · Packaging {money(it.packaging_price_minor ?? 0)}{it.packaging_manual_minor !== null ? ' (manual)' : ''}
-                          {it.packing.length > 0 && <div>{it.packing.map((p) => `${p.name} x${p.quantity}`).join(', ')}</div>}
-                          {it.manual_reason && <div>Manual price reason: {it.manual_reason}</div>}
-                        </div>
-                      )}
-                    </td>
-                    <td data-label="Actions">
-                      {it.status !== 'cancelled' && itemsEditable(o.status) && (
-                        <span className="row-actions">
-                          <button type="button" className="btn" disabled={!!blockToggle || action.isPending} title={blockToggle ?? undefined}
-                            onClick={() => void run({ kind: 'item', itemId: it.id, status: toggle })}>
-                            {it.status === 'done' ? `Reopen item ${it.line_no}` : `Mark item ${it.line_no} done`}
-                          </button>
-                          <button type="button" className="btn" disabled={!!blockCancel || action.isPending} title={blockCancel ?? undefined}
-                            onClick={() => void run({ kind: 'item', itemId: it.id, status: 'cancelled' })}>
-                            Cancel item {it.line_no}
-                          </button>
-                        </span>
-                      )}
-                    </td>
-                  </tr>
-                )
-              })}
-            </tbody>
-          </table>
-        </div>
+        <ul className="items" aria-label={`Items in ${o.display_id}`}>
+          {items.map((it) => {
+            const toggle = it.status === 'done' ? 'todo' : 'done'
+            const blockToggle = it.status === 'cancelled' ? 'x' : itemChangeBlocker(o.status, it, toggle, activeCount)
+            const blockCancel = it.status === 'cancelled' ? 'x' : itemChangeBlocker(o.status, it, 'cancelled', activeCount)
+            const prints = it.prints ?? []
+            return (
+              <li key={it.id} className={`item${it.status === 'cancelled' ? ' item--cancelled' : ''}`}>
+                <div className="item__main">
+                  <p className="item__title"><strong>Item {it.line_no}</strong> · {productLine(it)} · {detailLine(it)} <span className={`badge badge--item-${it.status}`}>{ITEM_STATUS_LABEL[it.status]}</span></p>
+                  {!it.style_id && <p className="item__line">{prints.length === 0 ? 'No print' : `Prints: ${prints.map((p) => `${p.design_name} · ${nameOf('print_sizes', p.print_size_id)} · ${nameOf('print_locations', p.print_location_id)}`).join('; ')}`}</p>}
+                  {it.packing.length > 0 && <p className="item__line">Packing: {it.packing.map((p) => `${p.name} × ${p.quantity}`).join(', ')}</p>}
+                  <p className="item__line">{DESIGN_SOURCE_LABEL[it.design_source]}{it.design_id ? ` · ID ${it.design_id}` : ''}{it.design_option ? ` · ${it.design_option}` : ''}</p>
+                  {!it.style_id && <p className="item__line">T-shirt {money(it.tshirt_price_minor ?? 0)}{it.tshirt_manual_minor !== null ? ' (manual)' : ''} · Print {money(it.print_price_minor ?? 0)}{it.print_manual_minor !== null ? ' (manual)' : ''} · Packaging {money(it.packaging_price_minor ?? 0)}{it.packaging_manual_minor !== null ? ' (manual)' : ''}{it.manual_reason ? ` · Manual price reason: ${it.manual_reason}` : ''}</p>}
+                </div>
+                <div className="item__side">
+                  <p className="item__total">{money(it.price_minor)}</p>
+                  {it.status !== 'cancelled' && itemsEditable(o.status) && (
+                    <div className="row-actions">
+                      <button type="button" className="btn btn--small" disabled={!!blockToggle || action.isPending} title={blockToggle ?? undefined}
+                        onClick={() => void run({ kind: 'item', itemId: it.id, status: toggle })}>
+                        {it.status === 'done' ? `Reopen item ${it.line_no}` : `Mark item ${it.line_no} done`}
+                      </button>
+                      <button type="button" className="btn btn--small" disabled={!!blockCancel || action.isPending} title={blockCancel ?? undefined}
+                        onClick={() => void run({ kind: 'item', itemId: it.id, status: 'cancelled' })}>
+                        Cancel item {it.line_no}
+                      </button>
+                    </div>
+                  )}
+                </div>
+              </li>
+            )
+          })}
+        </ul>
         {o.extra_packing.length > 0 && (
           <div className="subpanel">
             <h3>Extra packing</h3>
