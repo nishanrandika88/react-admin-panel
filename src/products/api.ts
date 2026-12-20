@@ -4,7 +4,8 @@ import { IMAGE_BUCKET, uploadWithProgress } from './upload'
 import type { Recipe, RecipeLine } from './resolve'
 import { newImagePath, OWNER_COLUMN, validateProductImage, type ImageKind, type OwnerKind, type ProductImage } from './images'
 
-export const CATALOG_KEY = ['catalog'] as const
+/** Not ['catalog']: the older catalog (colours, styles, size charts) caches different data under that key, and sharing it blanked the order page right after an order was saved. */
+export const CATALOG_KEY = ['product-catalog'] as const
 
 export const AUDIENCES = ['unisex', 'men', 'women', 'kids'] as const
 export type Audience = (typeof AUDIENCES)[number]
