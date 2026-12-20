@@ -154,7 +154,7 @@ describe('OrderDetailPage', () => {
     expect(screen.getByText('Courier tracking / consignment no.')).toBeInTheDocument()
     expect(screen.getByText('CN-9')).toBeInTheDocument()
     expect(screen.getByText(/cash not yet collected/)).toBeInTheDocument()
-    const rows = within(screen.getByRole('list', { name: /Items in/ })).getAllByRole('listitem')
+    const rows = within(screen.getByRole('table', { name: /Items in/ })).getAllByRole('row').slice(1)
     expect(rows).toHaveLength(2)
     expect(rows[0]).toHaveTextContent('Product One')
     expect(rows[0]).toHaveTextContent('Type One')
@@ -180,7 +180,7 @@ describe('OrderDetailPage', () => {
 
   it('shows an older (pre-pricing) order and its items as they were, with no margin line', async () => {
     detail({ pricing_mode: 'legacy', margin_percent: 0, margin_minor: 0, courier_source: null, courier_extra_kg: null, weight_kg: null }, [legacyItem(1)])
-    const row = (await within(await screen.findByRole('list', { name: /Items in/ })).findAllByRole('listitem'))[0]!
+    const row = (await within(await screen.findByRole('table', { name: /Items in/ })).findAllByRole('row'))[1]!
     expect(row).toHaveTextContent('Style One')
     expect(row).toHaveTextContent('Sand · M')
     expect(screen.queryByText(/^Margin/)).not.toBeInTheDocument()
