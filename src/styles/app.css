@@ -411,3 +411,14 @@ tbody tr:hover > :first-child::before { transform: scaleY(1); }
 .gallery__meta { display: flex; align-items: center; gap: var(--space-2); font-size: 0.8125rem; }
 .gallery progress { width: 100%; }
 .plain-list { list-style: none; padding: 0; margin: 0; display: grid; gap: var(--space-2); }
+
+/* Artworks: a gallery of cards with the cover picture first */
+.artwork-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(16rem, 1fr)); gap: var(--space-4); align-items: start; }
+.artwork { display: flex; flex-direction: column; border: 1px solid var(--color-border); border-radius: var(--radius); background: var(--color-surface); overflow: hidden; }
+.artwork__pic { aspect-ratio: 1; background: var(--color-surface-muted); }
+.artwork__pic img { width: 100%; height: 100%; object-fit: cover; display: block; }
+.artwork__empty { height: 100%; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: var(--space-2); color: var(--color-text-muted); font-size: 0.875rem; }
+.artwork__body { display: flex; flex-direction: column; gap: var(--space-2); padding: var(--space-3); }
+.artwork__body h2 { margin: 0; font-size: 1.125rem; }
+.artwork__tags, .artwork__stock { display: flex; flex-wrap: wrap; gap: var(--space-2); margin: 0; }
+.artwork__gallery { padding: var(--space-3); border-top: 1px solid var(--color-border); }

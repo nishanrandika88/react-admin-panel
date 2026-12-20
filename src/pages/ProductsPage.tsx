@@ -1,10 +1,10 @@
-import { Plus } from 'lucide-react'
+import { Image as ImageIcon, Plus } from 'lucide-react'
 import { useMemo, useState, type FormEvent } from 'react'
 import { useAuth } from '../auth/AuthContext'
 import { Field } from '../components/Field'
 import { InfoTip } from '../components/InfoTip'
 import { EmptyState, ErrorState, LoadingState } from '../components/StateViews'
-import { useCatalog, useCatalogWrite, type Design } from '../products/api'
+import { useAvailability, useCatalog, useCatalogWrite, useSignedUrls, type Availability, type Design } from '../products/api'
 import { ImageGallery } from '../products/ImageGallery'
 import { imagesFor } from '../products/images'
 import { useReference, type Row } from '../reference/api'
@@ -38,23 +38,42 @@ function NewDesign({ printTypes, onDone }: { printTypes: Row[]; onDone: () => vo
   )
 }
 
-function DesignCard({ design, cat, printTypes, isAdmin }: { design: Design; cat: NonNullable<ReturnType<typeof useCatalog>['data']>; printTypes: Row[]; isAdmin: boolean }) {
+function DesignCard({ design, cat, printTypes, printSizes, stock, isAdmin }: {
+  design: Design; cat: NonNullable<ReturnType<typeof useCatalog>['data']>; printTypes: Row[]; printSizes: Row[]; stock: Availability[]; isAdmin: boolean
+}) {
   const write = useCatalogWrite()
   const [error, setError] = useState<string | null>(null)
+  const [open, setOpen] = useState(false)
+  const images = imagesFor(cat.images, 'design', design.id)
+  const cover = images.find((i) => i.is_cover) ?? images[0]
+  const urls = useSignedUrls(cover ? [cover.storage_path] : [])
+  const url = cover ? urls.data?.[cover.storage_path] : undefined
   const tech = printTypes.find((t) => t.id === design.print_type_id)
+  const prints = stock.filter((a) => a.stock_key.startsWith(`transfer:${design.id}:`))
+    .map((a) => ({ size: nm(printSizes.find((x) => x.id === a.stock_key.split(':')[2])), left: a.available, onHand: a.on_hand }))
+    .sort((x, y) => x.size.localeCompare(y.size))
   return (
-    <section className="card stack" aria-labelledby={`d-${design.id}`}>
-      <h2 id={`d-${design.id}`}>{design.name} <span className="badge">{design.code}</span>{tech && <> <span className="badge">{nm(tech)}</span></>}</h2>
-      {design.description && <p className="muted">{design.description}</p>}
-      {error && <p role="alert" className="form-error">{error}</p>}
-      <ImageGallery owner="design" ownerId={design.id} label={design.name} images={imagesFor(cat.images, 'design', design.id)} />
-      {isAdmin && (
-        <div className="row-actions">
-          <button type="button" className="btn btn--small btn--soft-danger" disabled={write.isPending}
-            onClick={() => write.mutate({ op: 'update', table: 'designs', id: design.id, values: { archived_at: new Date().toISOString() } }, { onError: (e) => setError((e as Error).message) })}>Deactivate artwork</button>
+    <article className="artwork" aria-labelledby={`d-${design.id}`}>
+      <div className="artwork__pic">
+        {url ? <img src={url} alt={`${design.name}`} loading="lazy" /> : <div className="artwork__empty"><ImageIcon size={32} aria-hidden="true" /><span>{cover ? 'Loading…' : 'No picture yet'}</span></div>}
+      </div>
+      <div className="artwork__body">
+        <h2 id={`d-${design.id}`}>{design.name}</h2>
+        <p className="artwork__tags"><span className="badge">{design.code}</span>{tech && <span className="badge">{nm(tech)}</span>}</p>
+        {design.description && <p className="muted">{design.description}</p>}
+        <div className="artwork__stock" aria-label="Prints in stock">
+          {prints.length === 0 ? <span className="muted">No prints in stock</span>
+            : prints.map((p) => <span key={p.size} className={`badge ${p.left <= 0 ? 'badge--danger' : ''}`} title={`${p.onHand} on hand`}>{p.size}: {p.left} left</span>)}
         </div>
-      )}
-    </section>
+        {error && <p role="alert" className="form-error">{error}</p>}
+        <div className="row-actions">
+          <button type="button" className="btn btn--small" aria-expanded={open} onClick={() => setOpen(!open)}>{open ? 'Hide pictures' : `Pictures (${images.length})`}</button>
+          {isAdmin && <button type="button" className="btn btn--small btn--soft-danger" disabled={write.isPending}
+            onClick={() => write.mutate({ op: 'update', table: 'designs', id: design.id, values: { archived_at: new Date().toISOString() } }, { onError: (e) => setError((e as Error).message) })}>Deactivate artwork</button>}
+        </div>
+      </div>
+      {open && <div className="artwork__gallery"><ImageGallery owner="design" ownerId={design.id} label={design.name} images={images} /></div>}
+    </article>
   )
 }
 
@@ -63,9 +82,11 @@ export function ProductsPage() {
   const isAdmin = state.status === 'signedIn' && state.profile.role === 'admin'
   const cat = useCatalog()
   const refData = useReference()
+  const avail = useAvailability()
   const [creating, setCreating] = useState(false)
   const [q, setQ] = useState('')
   const printTypes = useMemo(() => refData.data?.tables.print_types ?? [], [refData.data])
+  const printSizes = useMemo(() => refData.data?.tables.print_sizes ?? [], [refData.data])
   const designs = (cat.data?.designs ?? []).filter((d) => !d.archived_at && d.name.toLowerCase().includes(q.trim().toLowerCase()))
 
   return (
@@ -83,7 +104,7 @@ export function ProductsPage() {
             <div className="field"><label htmlFor="p-search">Search artworks</label><input id="p-search" type="search" value={q} onChange={(e) => setQ(e.target.value)} autoComplete="off" /></div>
             {designs.length === 0
               ? <EmptyState title={q ? 'No artworks match that search' : 'No artworks yet'}>{q ? 'Try a different name.' : isAdmin ? 'Start with New artwork. Pictures are optional and can be added later.' : 'An administrator adds artworks. You can add pictures once they exist.'}</EmptyState>
-              : designs.map((d) => <DesignCard key={d.id} design={d} cat={cat.data} printTypes={printTypes} isAdmin={isAdmin} />)}
+              : <div className="artwork-grid">{designs.map((d) => <DesignCard key={d.id} design={d} cat={cat.data} printTypes={printTypes} printSizes={printSizes} stock={avail.data ?? []} isAdmin={isAdmin} />)}</div>}
           </div>
         )}
     </>
