@@ -51,6 +51,26 @@ const staff = () => fakeAuth({ status: 'signedIn', profile: staffProfile })
 const tab = (n: string) => userEvent.click(screen.getByRole('button', { name: n }))
 
 describe('InventoryPage', () => {
+  it('prints: each line has Receive and Adjust that open the form on that artwork and print size', async () => {
+    renderWithAuth(<InventoryPage />, admin())
+    await userEvent.click(await screen.findByRole('button', { name: 'Prints (by artwork)' }))
+    await userEvent.click(await screen.findByRole('button', { name: /^Receive stock for / }))
+    expect(screen.getByLabelText('Stock type')).toHaveValue('prints')
+    expect(screen.getByLabelText('Artwork')).toHaveValue('d1')
+    expect(screen.getByLabelText(/Print size/)).toHaveValue('ps1')
+    await tab('Stock levels')
+    await userEvent.click(await screen.findByRole('button', { name: /^Adjust stock for / }))
+    expect(screen.getByLabelText('Artwork')).toHaveValue('d1')
+    expect(screen.getByLabelText(/Print size/)).toHaveValue('ps1')
+  })
+
+  it('prints: staff get Receive but not Adjust on a print line', async () => {
+    renderWithAuth(<InventoryPage />, staff())
+    await userEvent.click(await screen.findByRole('button', { name: 'Prints (by artwork)' }))
+    expect(await screen.findByRole('button', { name: /^Receive stock for / })).toBeInTheDocument()
+    expect(screen.queryByRole('button', { name: /^Adjust stock for / })).not.toBeInTheDocument()
+  })
+
   it('the Receive and Adjust forms start on the stock type you were looking at: packing items and prints too', async () => {
     renderWithAuth(<InventoryPage />, admin())
     await userEvent.click(await screen.findByRole('button', { name: 'Packing items' }))

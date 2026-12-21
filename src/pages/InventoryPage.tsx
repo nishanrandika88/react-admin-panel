@@ -19,7 +19,7 @@ import { Paged } from '../components/usePaged'
 type Tab = 'levels' | 'availability' | 'receive' | 'adjust' | 'history'
 const TAB_LABEL: Record<Tab, string> = { levels: 'Stock levels', availability: 'Availability', receive: 'Receive stock', adjust: 'Adjust stock', history: 'History' }
 
-function MoveForm({ type, data, today, initial, startWithPrints = false }: { type: 'receipt' | 'adjustment'; data: RefData; today: string; initial: StockKey; startWithPrints?: boolean }) {
+function MoveForm({ type, data, today, initial, startWithPrints = false, initialPrint }: { type: 'receipt' | 'adjustment'; data: RefData; today: string; initial: StockKey; startWithPrints?: boolean; initialPrint?: { design: string; size: string } }) {
   const m = useStockMutation()
   const [key, setKey] = useState<StockKey>(initial)
   const [qty, setQty] = useState('')
@@ -33,7 +33,7 @@ function MoveForm({ type, data, today, initial, startWithPrints = false }: { typ
   const [done, setDone] = useState<string | null>(null)
   // Prints are counted by artwork + print size (their own table), so they get their own two fields in the same form
   const [prints, setPrints] = useState(startWithPrints)
-  const [design, setDesign] = useState(''), [printSize, setPrintSize] = useState('')
+  const [design, setDesign] = useState(initialPrint?.design ?? ''), [printSize, setPrintSize] = useState(initialPrint?.size ?? '')
   const cat = useCatalog()
   const printMove = useTransferMovement()
   const t = data.tables
@@ -147,6 +147,9 @@ function AlertCell({ stockKeyText, current, isAdmin }: { stockKeyText: string; c
   )
 }
 
+/** A print line's stock key is `transfer:<artwork id>:<print size id>`. */
+const printOf = (stockKey: string): { design: string; size: string } => { const [, design = '', size = ''] = stockKey.split(':'); return { design, size } }
+
 export function InventoryPage() {
   const ref = useReference()
   const stock = useStock()
@@ -163,6 +166,7 @@ export function InventoryPage() {
   const [showTransfers, setShowTransfers] = useState(kindParam === 'print')
   const [prefill, setPrefill] = useState<StockKey>(blankKey('blank'))
   const [printsPrefill, setPrintsPrefill] = useState(false)
+  const [printPrefill, setPrintPrefill] = useState<{ design: string; size: string } | undefined>()
   const [formKey, setFormKey] = useState(0)
 
   if (ref.isPending || stock.isPending || settings.isPending) return <><h1>Inventory</h1><LoadingState label="Loading stock…" /></>
@@ -173,7 +177,7 @@ export function InventoryPage() {
   const today = todayIn(settings.data.timezone)
   const money = (n: number) => formatMinor(n, data.settings.currency_code, data.settings.currency_minor_digits)
   const tabs: Tab[] = isAdmin ? ['levels', 'availability', 'receive', 'adjust', 'history'] : ['levels', 'availability', 'receive', 'history']
-  const go = (to: Tab, k: StockKey, prints = false) => { setPrefill(k); setPrintsPrefill(prints); setFormKey((n) => n + 1); setTab(to) }
+  const go = (to: Tab, k: StockKey, prints = false, print?: { design: string; size: string }) => { setPrefill(k); setPrintsPrefill(prints); setPrintPrefill(print); setFormKey((n) => n + 1); setTab(to) }
 
   const designName = (id: string) => cat.data?.designs.find((d) => d.id === id)?.name ?? '?'
   const tz = settings.data.timezone
@@ -207,13 +211,17 @@ export function InventoryPage() {
               <TableCard subtitle={`${transferRows.length} ${transferRows.length === 1 ? 'line' : 'lines'}`} footer={footer}>
                 <table className="cards-on-phone">
                   <caption className="sr-only">Prints by artwork and size</caption>
-                  <thead><tr><th scope="col">Item</th><th scope="col" className="num">On hand</th><th scope="col" className="num">Reserved</th><th scope="col" className="num">Available</th></tr></thead>
+                  <thead><tr><th scope="col">Item</th><th scope="col" className="num">On hand</th><th scope="col" className="num">Reserved</th><th scope="col" className="num">Available</th><th scope="col">Actions</th></tr></thead>
                   <tbody>{page.map((x) => (
                     <tr key={x.key}>
                       <th scope="row" data-label="Item">{x.label}</th>
                       <td data-label="On hand" className="num"><strong>{x.onHand}</strong></td>
                       <td data-label="Reserved" className="num">{x.reserved}</td>
                       <td data-label="Available" className="num">{x.onHand - x.reserved} {x.onHand - x.reserved < 0 && <span className="badge badge--danger">Short</span>}</td>
+                      <td data-label="Actions"><span className="row-actions">
+                        <button type="button" className="btn btn--small btn--soft-success" onClick={() => go('receive', blankKey(kind), true, printOf(x.key))} aria-label={`Receive stock for ${x.label}`}><PackagePlus size={14} aria-hidden="true" />Receive</button>
+                        {isAdmin && <button type="button" className="btn btn--small btn--soft-info" onClick={() => go('adjust', blankKey(kind), true, printOf(x.key))} aria-label={`Adjust stock for ${x.label}`}><SlidersHorizontal size={14} aria-hidden="true" />Adjust</button>}
+                      </span></td>
                     </tr>))}</tbody>
                 </table>
               </TableCard>)}</Paged>
@@ -253,8 +261,8 @@ export function InventoryPage() {
 
       {tab === 'availability' && <AvailabilityPanel tables={t} />}
 
-      {tab === 'receive' && <MoveForm key={`r${formKey}`} type="receipt" data={data} today={today} initial={prefill} startWithPrints={printsPrefill} />}
-      {tab === 'adjust' && isAdmin && <MoveForm key={`a${formKey}`} type="adjustment" data={data} today={today} initial={prefill} startWithPrints={printsPrefill} />}
+      {tab === 'receive' && <MoveForm key={`r${formKey}`} type="receipt" data={data} today={today} initial={prefill} startWithPrints={printsPrefill} initialPrint={printPrefill} />}
+      {tab === 'adjust' && isAdmin && <MoveForm key={`a${formKey}`} type="adjustment" data={data} today={today} initial={prefill} startWithPrints={printsPrefill} initialPrint={printPrefill} />}
 
       {tab === 'history' && (
         <section className="stack" aria-labelledby="hi-title">
