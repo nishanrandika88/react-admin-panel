@@ -113,7 +113,7 @@ export function ReturnCard({ ret, lines, refunds, tables, isAdmin, today, digits
               <div className="field"><label htmlFor={`rr-${ret.id}`}>Bank reference</label><input id={`rr-${ret.id}`} maxLength={120} value={ref} onChange={(e) => setRef(e.target.value)} /></div>
               <div className="field"><label htmlFor={`rt-${ret.id}`}>Refunded on</label><input id={`rt-${ret.id}`} type="date" max={today} value={rdate} onChange={(e) => setRdate(e.target.value)} /></div>
               <div className="field"><label htmlFor={`rn-${ret.id}`}>Note (optional)</label><input id={`rn-${ret.id}`} maxLength={300} value={rnote} onChange={(e) => setRnote(e.target.value)} /></div>
-              <div><button type="button" className="btn" disabled={w.isPending} onClick={() => void refund()}>Record refund</button></div>
+              <div className="form-grid__end"><button type="button" className="btn btn--primary" disabled={w.isPending} onClick={() => void refund()}>Record refund</button></div>
             </div>
           ) : <p className="muted">Only an administrator records refunds.</p>}
         </section>

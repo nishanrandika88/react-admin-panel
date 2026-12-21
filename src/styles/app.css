@@ -425,3 +425,4 @@ tbody tr:hover > :first-child::before { transform: scaleY(1); }
 
 .field--narrow { max-width: 28rem; }
 
+.form-grid__end { align-self: end; }
