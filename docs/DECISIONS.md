@@ -533,3 +533,7 @@ Migration `20261221000400_order_contact_numbers.sql`.
 ## Stock levels list only what has had stock
 
 - **Packing items now follow the same rule as garments and prints:** a line appears in Stock levels (and counts for the dashboard's Low stock) once stock has been received for it. Before, every active packing item was listed with 0 on hand. An item with no stock yet is still available in Receive stock and on orders.
+
+## Colours and suppliers can be arranged (migration 20261221000700)
+
+- **Suppliers** already had a `sort_order` column; the Reference data screen just did not offer dragging. **Colours** had none, so the migration adds it and numbers the existing colours A to Z (kept out of the audit log). The order set by dragging is the order colours are offered on orders and in the catalogue.

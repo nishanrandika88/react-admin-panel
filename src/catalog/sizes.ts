@@ -35,7 +35,7 @@ export function offeredColors(styleId: string, data: Pick<Catalog, 'styles' | 'c
   const style = data.styles.find((s) => s.id === styleId)
   if (!style || style.archived_at) return []
   const ok = new Set(data.styleColors.filter((x) => x.style_id === styleId && x.is_available).map((x) => x.color_id))
-  return data.colors.filter((c) => ok.has(c.id) && !c.archived_at).sort((a, b) => a.name.localeCompare(b.name))
+  return data.colors.filter((c) => ok.has(c.id) && !c.archived_at)   // already in the order set in Reference data
 }
 
 export const NO_SIZES_MESSAGE: Record<Exclude<OfferedSizes['status'], 'ok'>, string> = {

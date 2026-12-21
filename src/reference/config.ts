@@ -51,8 +51,7 @@ const RAW_TABLES: TableConfig[] = [
   { id: 'sizes', table: 'sizes', group: 'Catalogue', title: 'Sizes', addLabel: 'size', help: 'Sizes belong to one type, e.g. t-shirt › oversize.',
     columns: [{ key: 'variant_id', label: 'Type', kind: 'ref', createOnly: true, ref: { table: 'product_variants', label: variantLabel } }, { key: 'label', label: 'Size', kind: 'text' }, order],
     derive: (v, t) => ({ ...v, product_id: by(t, 'product_variants', v.variant_id)?.product_id }) },
-  // the colours table has no sort_order column, so this list is not draggable: it is shown A to Z
-  { id: 'colors', table: 'colors', group: 'Catalogue', title: 'Colours', addLabel: 'colour', help: 'The colours a garment can come in. Listed A to Z.', columns: [name] },
+  { id: 'colors', table: 'colors', group: 'Catalogue', title: 'Colours', addLabel: 'colour', help: 'The colours a garment can come in. Drag to arrange them; this is the order they are offered in.', columns: [name, order] },
   simple('measurement_types', 'Catalogue', 'Measurement types', 'measurement type', 'For example chest width. Values are entered in inches on the Measurements tab.'),
   simple('materials', 'Fabric', 'Fibres', 'fibre', 'The raw fibres fabrics are made from, e.g. cotton, polyester. Add these first.'),
   simple('fabrics', 'Fabric', 'Fabrics', 'fabric', 'The fabrics you buy, e.g. cotton, poly cotton, single jersey. Set what each is made of on the Composition tab.'),
@@ -66,7 +65,7 @@ const RAW_TABLES: TableConfig[] = [
     columns: [{ key: 'print_size_id', label: 'Print size', kind: 'ref', createOnly: true, ref: { table: 'print_sizes', label: printSizeLabel } }, name, order] },
   { id: 'suppliers', table: 'suppliers', group: 'Suppliers', title: 'Suppliers', addLabel: 'supplier', help: 'Tick what each supplier can supply: blank garments, prints or packing. Inventory uses this to suggest suppliers when you receive stock.',
     columns: [name, { key: 'supplies_products', label: 'Blank garments', kind: 'bool' }, { key: 'supplies_prints', label: 'Prints', kind: 'bool' }, { key: 'supplies_packing', label: 'Packing', kind: 'bool' },
-      { key: 'notes', label: 'Notes', kind: 'text', optional: true }] },
+      { key: 'notes', label: 'Notes', kind: 'text', optional: true }, order] },
   { id: 'packing_items', table: 'packing_items', group: 'Packing', title: 'Packing items', addLabel: 'packing item', sortable: true,
     help: 'List each packing item once. Items that come in sizes (zip lock bags, courier bags) are one item per size: put the item in "Item" and the size in "Size / variation", for example Zip lock bag and 10 x 14. Each size has its own price, stock and low-stock alert. Add stock under Inventory (Receive stock) and set the customer price on the Price list. Tick "Once per order" for things used once per parcel, like the courier bag; everything else is added to each item.',
     rowLabel: (r) => String(r.name ?? ''),

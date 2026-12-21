@@ -10,7 +10,7 @@ export async function loadCatalog(): Promise<Catalog> {
   const [types, styles, colors, styleColors, charts, sizes, points, measurements, links] = await Promise.all([
     db.from('product_types').select('id,name,archived_at').order('name'),
     db.from('product_styles').select('id,type_id,name,description,sort_order,archived_at').order('sort_order').order('name'),
-    db.from('colors').select('id,name,hex,archived_at').order('name'),
+    db.from('colors').select('id,name,hex,archived_at').order('sort_order').order('name'),
     db.from('style_colors').select('id,style_id,color_id,is_available'),
     db.from('size_charts').select('id,type_id,name,audience,unit,notes,archived_at').order('name'),
     db.from('size_chart_sizes').select('id,chart_id,size_label,size_rank,is_available').order('size_rank'),

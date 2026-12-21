@@ -71,8 +71,8 @@ describe('offeredSizes', () => {
 })
 
 describe('offeredColors', () => {
-  it('returns available, non-archived colours sorted by name', () => {
-    expect(offeredColors('raglan', data()).map((c) => c.name)).toEqual(['Alpha', 'Zed'])
+  it('returns available, non-archived colours in the order Reference data sets (the list arrives already arranged)', () => {
+    expect(offeredColors('raglan', data()).map((c) => c.name)).toEqual(['Zed', 'Alpha'])
   })
   it('respects per-style availability and archived styles', () => {
     expect(offeredColors('crop', data())).toEqual([])
