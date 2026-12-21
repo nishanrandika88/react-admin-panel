@@ -1,8 +1,9 @@
-import { Plus, Pencil, ShoppingBag, Merge, UserX, UserCheck } from 'lucide-react'
-import { useState, type FormEvent } from 'react'
+import { Plus, Pencil, ShoppingBag, Merge, UserX, UserCheck, X } from 'lucide-react'
+import { useState, type FormEvent, type KeyboardEvent } from 'react'
 import { Link } from 'react-router-dom'
 import { useAuth } from '../auth/AuthContext'
-import { CUSTOMER_PAGE, useCustomerOrders, useCustomers, useDuplicateGroups, useMergeCustomers, useSaveCustomer, useSetCustomerActive, type Customer, type CustomerInput } from '../customers/api'
+import { CUSTOMER_PAGE, useAddCustomerPhone, useCreateCustomerWithNumbers, useCustomerNumbers, useCustomerOrders, useCustomers, useDuplicateGroups, useMergeCustomers, useRemoveCustomerPhone, useSaveCustomer, useSetCustomerActive, type Customer, type CustomerInput, type NewNumber } from '../customers/api'
+import { phoneKey } from '../customers/phone'
 import { Field } from '../components/Field'
 import { InfoTip } from '../components/InfoTip'
 import { EmptyState, ErrorState, LoadingState } from '../components/StateViews'
@@ -22,11 +23,85 @@ function check(v: CustomerInput): Partial<Record<keyof CustomerInput, string>> {
   return e
 }
 
+const MAX_OTHER = 5
+/** Other numbers for a customer that is not saved yet: kept on screen and saved together with the customer. */
+function PendingNumbers({ mainPhone, numbers, onChange }: { mainPhone: string; numbers: NewNumber[]; onChange: (n: NewNumber[]) => void }) {
+  const [phone, setPhone] = useState('')
+  const [label, setLabel] = useState('')
+  const [err, setErr] = useState<string | null>(null)
+  const add = () => {
+    const p = phone.trim()
+    const digits = p.replace(/\D/g, '').length
+    if (!/^\+?[0-9 ()-]{7,20}$/.test(p) || digits < 7 || digits > 15) return setErr('Enter 7 to 15 digits. A leading + is fine.')
+    if (phoneKey(p) === phoneKey(mainPhone)) return setErr('That is already the main number.')
+    if (numbers.some((n) => phoneKey(n.phone) === phoneKey(p))) return setErr('That number is already in the list.')
+    if (numbers.length >= MAX_OTHER) return setErr(`A customer can have up to ${MAX_OTHER} other numbers.`)
+    setErr(null); onChange([...numbers, { phone: p, label: label.trim() }]); setPhone(''); setLabel('')
+  }
+  const onEnter = (e: KeyboardEvent<HTMLInputElement>) => { if (e.key === 'Enter') { e.preventDefault(); if (phone.trim()) add() } }
+  return (
+    <fieldset className="span-all numbers">
+      <legend>Other numbers</legend>
+      <p className="muted">Optional. Another way to reach this customer; an order typed with any of these numbers finds them. They are saved with the customer.</p>
+      {numbers.length > 0 && <ul className="numbers__list">{numbers.map((n) => (
+        <li key={n.phone}>
+          <span><strong>{n.phone}</strong>{n.label && <span className="badge">{n.label}</span>}</span>
+          <button type="button" className="btn btn--small btn--soft-danger" onClick={() => onChange(numbers.filter((x) => x.phone !== n.phone))}><X size={14} aria-hidden="true" />Remove <span className="sr-only">{n.phone}</span></button>
+        </li>))}</ul>}
+      {err && <p role="alert" className="form-error">{err}</p>}
+      <div className="numbers__add">
+        <Field label="New number" type="tel" inputMode="tel" autoComplete="off" value={phone} onKeyDown={onEnter} onChange={(e) => setPhone(e.target.value)} />
+        <Field label="Label (optional)" autoComplete="off" value={label} maxLength={30} onKeyDown={onEnter} onChange={(e) => setLabel(e.target.value)} hint="For example WhatsApp or Home" />
+        <button type="button" className="btn" disabled={!phone.trim()} onClick={add}><Plus size={16} aria-hidden="true" />Add number</button>
+      </div>
+    </fieldset>
+  )
+}
+
+/** The customer's other numbers: add one (with an optional label such as WhatsApp) or remove one that was added by hand. */
+function OtherNumbers({ customer }: { customer: Customer }) {
+  const q = useCustomerNumbers(customer.id)
+  const add = useAddCustomerPhone()
+  const remove = useRemoveCustomerPhone()
+  const [phone, setPhone] = useState('')
+  const [label, setLabel] = useState('')
+  const [err, setErr] = useState<string | null>(null)
+  // Enter in these two boxes adds the number; it must not save the whole customer form around them
+  const onEnter = (e: KeyboardEvent<HTMLInputElement>) => { if (e.key === 'Enter') { e.preventDefault(); if (phone.trim() && !add.isPending) void submit() } }
+  const submit = async () => {
+    setErr(null)
+    try { await add.mutateAsync({ customerId: customer.id, phone, label }); setPhone(''); setLabel('') } catch (e) { setErr((e as Error).message) }
+  }
+  return (
+    <fieldset className="span-all numbers">
+      <legend>Other numbers</legend>
+      <p className="muted">Another way to reach this customer. An order typed with any of these numbers finds this customer. The main number above stays the main one.</p>
+      {q.isPending ? <p className="muted" role="status">Loading numbers…</p>
+        : q.isError ? <p role="alert" className="form-error">{(q.error as Error).message}</p>
+        : q.data.length === 0 ? <p className="muted">No other numbers yet.</p>
+        : <ul className="numbers__list">{q.data.map((n) => (
+          <li key={n.phone_key}>
+            <span><strong>{n.phone}</strong>{n.label && <span className="badge">{n.label}</span>}{n.kind === 'merged' && <span className="muted"> from a merged customer</span>}</span>
+            {n.kind === 'added' && <button type="button" className="btn btn--small btn--soft-danger" disabled={remove.isPending}
+              onClick={() => { setErr(null); remove.mutate(n.phone_key, { onError: (e) => setErr((e as Error).message) }) }}><X size={14} aria-hidden="true" />Remove <span className="sr-only">{n.phone}</span></button>}
+          </li>))}</ul>}
+      {err && <p role="alert" className="form-error">{err}</p>}
+      <div className="numbers__add">
+        <Field label="New number" type="tel" inputMode="tel" autoComplete="off" value={phone} onKeyDown={onEnter} onChange={(e) => setPhone(e.target.value)} />
+        <Field label="Label (optional)" autoComplete="off" value={label} maxLength={30} onKeyDown={onEnter} onChange={(e) => setLabel(e.target.value)} hint="For example WhatsApp or Home" />
+        <button type="button" className="btn" disabled={add.isPending || !phone.trim()} onClick={() => void submit()}><Plus size={16} aria-hidden="true" />{add.isPending ? 'Adding…' : 'Add number'}</button>
+      </div>
+    </fieldset>
+  )
+}
+
 function CustomerForm({ customer, onDone }: { customer: Customer | null; onDone: () => void }) {
   const [v, setV] = useState<CustomerInput>(customer ? toInput(customer) : empty)
   const [errors, setErrors] = useState<ReturnType<typeof check>>({})
   const [serverError, setServerError] = useState<string | null>(null)
   const save = useSaveCustomer()
+  const create = useCreateCustomerWithNumbers()
+  const [pending, setPending] = useState<NewNumber[]>([])
   const orders = useCustomerOrders(customer?.id ?? null)
   const set = (k: keyof CustomerInput) => (e: { target: { value: string } }) => setV((o) => ({ ...o, [k]: e.target.value }))
 
@@ -36,7 +111,12 @@ function CustomerForm({ customer, onDone }: { customer: Customer | null; onDone:
     const found = check(v)
     setErrors(found)
     if (Object.keys(found).length) return
-    try { await save.mutateAsync({ id: customer?.id, values: v }); onDone() } catch (e) { setServerError((e as Error).message) }
+    try {
+      // a new customer with other numbers is created in one step (all or nothing); anything else is a plain save
+      if (!customer && pending.length) await create.mutateAsync({ values: v, numbers: pending })
+      else await save.mutateAsync({ id: customer?.id, values: v })
+      onDone()
+    } catch (e) { setServerError((e as Error).message) }
   }
   return (
     <form className="card stack" onSubmit={(e) => void submit(e)} noValidate aria-label={customer ? `Edit ${customer.name}` : 'New customer'}>
@@ -46,6 +126,7 @@ function CustomerForm({ customer, onDone }: { customer: Customer | null; onDone:
         <Field label="Name" autoComplete="off" value={v.name} onChange={set('name')} error={errors.name} />
         <Field label="Mobile number" type="tel" inputMode="tel" autoComplete="off" value={v.phone} onChange={set('phone')} error={errors.phone}
           hint="Used to recognise this customer on future orders. 0771234567 and +94 77 123 4567 count as the same number." />
+        {customer ? <OtherNumbers customer={customer} /> : <PendingNumbers mainPhone={v.phone} numbers={pending} onChange={setPending} />}
         <Field label="Email (optional)" type="email" autoComplete="off" value={v.email} onChange={set('email')} error={errors.email} />
         <div className="field span-all">
           <div className="field__label"><label htmlFor="c-address">Delivery address</label></div>
@@ -57,7 +138,7 @@ function CustomerForm({ customer, onDone }: { customer: Customer | null; onDone:
         </div>
       </div>
       <div className="row-actions">
-        <button type="submit" className="btn btn--primary" disabled={save.isPending}>{save.isPending ? 'Saving…' : 'Save customer'}</button>
+        <button type="submit" className="btn btn--primary" disabled={save.isPending || create.isPending}>{save.isPending || create.isPending ? 'Saving…' : 'Save customer'}</button>
         <button type="button" className="btn" onClick={onDone}>Cancel</button>
       </div>
       {customer && (
@@ -199,7 +280,7 @@ export function CustomersPage() {
                     <tr key={c.id}>
                       <td data-label="Customer">{c.display_id}{c.archived_at && <> <span className="badge">{c.merged_into_id ? 'Merged' : 'Deactivated'}</span></>}</td>
                       <td data-label="Name">{c.name}</td>
-                      <td data-label="Mobile">{c.phone}</td>
+                      <td data-label="Mobile">{c.phone}{(c.others ?? []).map((n) => <div key={n.phone_key} className="muted numbers__other">{n.phone}{n.label ? ` (${n.label})` : ''}</div>)}</td>
                       <td data-label="Address">{c.address || '—'}</td>
                       <td>
                         <span className="row-actions">

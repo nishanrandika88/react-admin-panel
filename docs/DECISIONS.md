@@ -484,3 +484,41 @@ Migration `20261221000100_dashboard_report.sql` (`dashboard_report(from, to, mon
 - **Profit is an estimate.** Cost = what the stock an order holds or used cost, at the average price paid on receipts (blank garments, print transfers, packing). Stock received without a cost counts as 0 and the card says how many units were not costed. Courier cost is not recorded, so it is left out of both sides.
 - **Staff do not see profit.** The function returns null profit unless the caller is an admin, matching the rule that staff do not see costs.
 - **Low prints.** Print transfers have no alert screen yet. A line is *short* when orders hold more than is in stock, and *low* when nothing is spare (or at/below an alert, if one exists for that key). `/inventory?kind=print` opens the prints list.
+
+## Packing items in sizes
+
+Migration `20261221000200_packing_variations.sql`.
+
+- **Each size is its own packing item.** Zip lock bags 10 x 14 and 12 x 16 (or small/large courier bags) are separate rows, so each keeps its own price, stock, low-stock alert, supplier cost and order snapshot. Nothing in stock, orders, purchasing or pricing had to change.
+- **Two fields describe it.** `group_name` (the item, "Zip lock bag") and `variant` (the size, "10 x 14", optional). The database builds `name` as "Zip lock bag · 10 x 14" (or just the item when there is no size), so every screen that already shows a packing name shows the full one, and a list sorted by name keeps the sizes together.
+- **Old items** became their own group with no size. Editing one to add a size renames it; past orders keep the name they were saved with.
+- **Same size twice is refused** (the name is unique, case-insensitive, including deactivated items).
+- **Renaming an item** (for example Zip lock bag to Zipper bag) is done on each size, since each row carries its own item name.
+
+## Several contact numbers per customer
+
+Migration `20261221000300_customer_phones.sql`.
+
+- **One main number, any number of others.** `customers.phone` stays the main number (it is what recognises a returning customer, and the unique key). Other numbers (a second SIM, WhatsApp, a relative who orders for them) are rows in `customer_aliases`, the table merging already used. A customer can have up to 5 added numbers, each with an optional label.
+- **Found by any number.** The order form's returning-customer lookup, the customer search, and the automatic attach when an order is saved all look through the other numbers too, so an order typed with a second number joins the same customer instead of creating a duplicate. The order form also offers the customer's other numbers as one-click choices for the order's contact number.
+- **A number belongs to one customer.** It cannot be another live customer's main number or another customer's extra number, and a number that is someone's extra number cannot start a new customer. The message names the owner.
+- **Removing.** Numbers added here can be removed (and are then free again). Numbers that came from a merge are history and cannot. Adding and removing are written to the audit log; both go through `add_customer_phone` / `remove_customer_phone` (any active user), so there is no direct table write.
+- **Merging** moves the source customer's added numbers to the kept customer, as it already did for merged ones.
+- **Not changed.** Each order keeps its own contact number snapshot. The Orders link on a customer still searches by the main number.
+
+## Several contact numbers on an order
+
+Migration `20261221000400_order_contact_numbers.sql`.
+
+- **What it is.** An order keeps its main contact number and up to 4 more (`orders.extra_contact_numbers`, a list of number + optional label), entered on the order form with "Add another number" and shown on the order page. Blank rows are ignored. A number must be valid (7 to 15 digits), not repeated, and not the main number again; the database checks the same.
+- **They teach the customer.** When the order is saved, each number is also added to the customer's other numbers (see "Several contact numbers per customer"). A number that already belongs to another customer, or that would pass the limit of 5, is skipped quietly: it stays on the order but does not move to the customer, and the save never fails because of it.
+- **Edits follow the order.** Numbers can be changed while the order is open; completed and cancelled orders are locked like every other field. Removing a number from an order does not remove it from the customer.
+- **Not changed.** The orders list and search still look at the main contact number only.
+
+## Customer search by number
+
+- The Customers search matches a typed number against the **normalised** number (the last 9 digits), not the text as saved, so `0771234567`, `+94 77 123 4567` and `077 123` all find the same customer however the number was entered. Part of a number works as you type (a leading 0 or the 94 country code is dropped). Text with letters, IDs and very short input stay ordinary searches.
+- It looks through the customer's **other numbers** as well, including numbers that came from a merge, so any of a customer's numbers finds them. The list shows the other numbers under the main one.
+- The Orders list and its search are unchanged: they still match the order's main contact number.
+
+- **New customer form takes other numbers too.** They are listed on screen (checked for format, repeats and the limit of 5) and saved together with the customer by `create_customer()`: all or nothing. If a number belongs to another customer nothing is saved and the message names the owner; what was typed stays on screen.

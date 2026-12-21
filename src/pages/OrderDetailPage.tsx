@@ -85,6 +85,7 @@ export function OrderDetailPage() {
         <dl className="details">
           <div><dt>Customer</dt><dd>{o.customer_name}</dd></div>
           <div><dt>Contact number</dt><dd>{o.contact_number}</dd></div>
+          {(o.extra_contact_numbers ?? []).length > 0 && <div><dt>Other numbers</dt><dd>{o.extra_contact_numbers.map((x) => <div key={x.phone}>{x.phone}{x.label ? <span className="muted"> ({x.label})</span> : null}</div>)}</dd></div>}
           <div><dt>Delivery address</dt><dd className="pre">{o.address}</dd></div>
           <div><dt>Ordered date</dt><dd>{formatDateOnly(o.ordered_date, prefs.format)}</dd></div>
           <div><dt>Payment</dt><dd>{PAYMENT_LABEL[o.payment_type]}{o.payment_type === 'cod' && (o.cod_collected_at ? ` — cash collected ${day(o.cod_collected_at)}` : ' — cash not yet collected')}</dd></div>

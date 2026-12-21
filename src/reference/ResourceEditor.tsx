@@ -120,12 +120,13 @@ export function ResourceEditor({ cfg, data, isAdmin, extra }: { cfg: TableConfig
     const all = data.tables[cfg.table] ?? []
     const key = nameCol.key
     const sorted = [...all].filter((r) => showOff || !r.archived_at).sort((a, b) =>
-      Number(a.sort_order ?? 0) - Number(b.sort_order ?? 0) || String(a[key]).localeCompare(String(b[key])))
+      Number(a.sort_order ?? 0) - Number(b.sort_order ?? 0) || (cfg.rowLabel ? cfg.rowLabel(a) : String(a[key])).localeCompare(cfg.rowLabel ? cfg.rowLabel(b) : String(b[key])))
     if (!pendingOrder) return sorted
     const pos = new Map(pendingOrder.map((id, i) => [id, i]))
     return sorted.sort((a, b) => (pos.get(a.id) ?? 1e9) - (pos.get(b.id) ?? 1e9))
   }, [data, cfg, showOff, nameCol, pendingOrder])
   const rowName = (r: Row): string => {
+    if (cfg.rowLabel) return cfg.rowLabel(r)
     if (nameCol.kind !== 'ref') return String(r[nameCol.key] ?? '')
     return cfg.columns.filter((c) => c.kind === 'ref' && !c.optional).map((c) => String(display(c, r, data.tables, data.settings))).join(' ')
   }

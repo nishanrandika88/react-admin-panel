@@ -4,7 +4,7 @@ Everything is merged into `main`. There are no upgrade branches left to merge: t
 
 For the first-time setup of a hosted project (Auth settings, SMTP, Edge Functions, first admin) follow the [README](../README.md#hosted-supabase-setup). This page covers the migrations, what changed for the people using the app, and what to check afterwards.
 
-## What is in `main` (32 migrations, applied in file-name order)
+## What is in `main` (36 migrations, applied in file-name order)
 
 | Files | What they add |
 |---|---|
@@ -28,6 +28,10 @@ For the first-time setup of a hosted project (Auth settings, SMTP, Edge Function
 | `20261220000900` | An order whose delivery failed cannot be marked Completed |
 | `20261220001000` | Wording of the printed-piece return message |
 | `20261221000100` | `dashboard_report()`: sales, profit, items sold and best sellers for the new dashboard |
+| `20261221000200` | Packing items in sizes: `group_name` + `variant`, full name built by the database |
+| `20261221000300` | Several contact numbers per customer: add or remove other numbers (`add_customer_phone`, `remove_customer_phone`) |
+| `20261221000400` | Other contact numbers on an order (`orders.extra_contact_numbers`); `save_order` takes and passes them on to the customer |
+| `20261221000500` | `create_customer()`: a new customer and their other numbers saved in one step, all or nothing |
 
 What was decided and why is in [DECISIONS.md](DECISIONS.md).
 
@@ -89,7 +93,7 @@ select count(*) from public.production_jobs;
 - [ ] If a migration fails, the push stops at that file and the later ones are not applied. The CLI runs each file as one transaction, but confirm the state in the SQL editor rather than assume. Do not edit a migration that has already been applied: fix forward with a new file.
 - [ ] Check in the SQL editor:
   ```sql
-  select version from supabase_migrations.schema_migrations order by version desc limit 1;   -- 20261221000100
+  select version from supabase_migrations.schema_migrations order by version desc limit 1;   -- 20261221000500
   select id, public from storage.buckets where id = 'product-images';                         -- exists, public = false
   select to_regclass('public.production_jobs'), to_regclass('public.recipes');                -- both null
   select count(*) from public.customers;                                                      -- one per distinct mobile number in your orders

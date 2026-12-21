@@ -43,7 +43,7 @@ beforeEach(() => {
     materials: [{ id: 'mat1', name: 'fibre one' }, { id: 'mat2', name: 'fibre two' }],
     fabrics: [{ id: 'f1', name: 'Fabric A', sort_order: 1, archived_at: null }],
     fabric_compositions: [{ id: 'c1', fabric_id: 'f1', material_id: 'mat1', percent: '65.00', archived_at: null }, { id: 'c2', fabric_id: 'f1', material_id: 'mat2', percent: '35.00', archived_at: null }],
-    packing_items: [{ id: 'pk1', name: 'Bag', unit_price_minor: null, sort_order: 1, archived_at: null }],
+    packing_items: [{ id: 'pk1', name: 'Bag', group_name: 'Bag', variant: null, unit_price_minor: null, sort_order: 1, archived_at: null }],
     suppliers: [], colors: [], gsm_options: [], importers: [], print_types: [], print_sizes: [], print_locations: [],
     courier_partners: [{ id: 'cp1', name: 'Partner A', sort_order: 1, archived_at: null }], courier_lanes: [{ id: 'cl1', name: 'Lane A', sort_order: 1, archived_at: null }],
     courier_categories: [{ id: 'cc1', name: 'Zone A', sort_order: 1, archived_at: null }],
@@ -119,7 +119,8 @@ describe('ReferenceDataPage', () => {
     await openAudiences()
     await tab('Packing')
     await userEvent.click(await screen.findByRole('button', { name: 'Edit Bag' }))
-    expect(screen.getByLabelText('Name')).toBeInTheDocument()
+    expect(screen.getByLabelText('Item')).toBeInTheDocument()
+    expect(screen.getByLabelText('Size / variation')).toBeInTheDocument()
     expect(screen.queryByRole('textbox', { name: /price/i })).not.toBeInTheDocument()
     expect(screen.queryByRole('textbox', { name: /stock/i })).not.toBeInTheDocument()
     expect(screen.getByText(/Receive stock/)).toBeInTheDocument()

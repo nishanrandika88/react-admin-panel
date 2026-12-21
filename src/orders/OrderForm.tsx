@@ -2,7 +2,8 @@ import { zodResolver } from '@hookform/resolvers/zod'
 import { Check, Plus, Trash2, X } from 'lucide-react'
 import { useId, useMemo, useState, type ReactNode } from 'react'
 import { useFieldArray, useForm, useWatch, type Control, type FieldErrors, type Resolver, type UseFormRegister, type UseFormSetValue } from 'react-hook-form'
-import { useCustomerByPhone } from '../customers/api'
+import { useCustomerByPhone, useCustomerNumbers } from '../customers/api'
+import { phoneKey } from '../customers/phone'
 import { orderNeeds, readyMadeKey, shortages } from './needs'
 import { InfoTip } from '../components/InfoTip'
 import { Panel } from '../components/Panel'
@@ -13,7 +14,7 @@ import { offeredFromPrices } from './offered'
 import type { TshirtPriceRow } from '../reference/pricing'
 import { courierKey, quoteCourier, quoteExtras, quoteItem, quoteOrder, type Part, type Tables } from './quote'
 import { DESIGN_SOURCE_LABEL, PAYMENT_LABEL, TRACKING_LABEL } from './types'
-import { makeOrderSchema, type ItemFormValues, type OrderFormValues } from './validation'
+import { makeOrderSchema, MAX_EXTRA_CONTACTS, type ItemFormValues, type OrderFormValues } from './validation'
 
 /** Packing that is added automatically: per-item defaults on a new item, per-order defaults on a new order. */
 const defaultLines = (tables: Tables | undefined, perOrder: boolean) =>
@@ -26,7 +27,7 @@ export const blankItem = (tables?: Tables): ItemFormValues => ({
   design_source: 'custom', design_option: '', design_id: '',
 })
 export const blankOrder = (today: string, tables?: Tables): OrderFormValues => ({
-  ordered_date: today, customer_name: '', contact_number: '', address: '', payment_type: 'paid', tracking_number: '', note: '',
+  ordered_date: today, customer_name: '', contact_number: '', extra_contacts: [], address: '', payment_type: 'paid', tracking_number: '', note: '',
   courier_partner_id: '', courier_lane_id: '', courier_category_id: '', weight_kg: '', courier_override: '', courier_reason: '',
   extra_packing: defaultLines(tables, true), extra_packing_manual: '', extra_packing_reason: '', items: [blankItem(tables)],
 })
@@ -92,15 +93,22 @@ function ShortageNotice({ needs, stock }: { needs: ReturnType<typeof orderNeeds>
 }
 
 /** Offers the saved name and address when the typed number belongs to a returning customer. */
-function ReturningCustomer({ phone, name, address, onUse }: { phone: string; name: string; address: string; onUse: (c: { name: string; address: string }) => void }) {
+function ReturningCustomer({ phone, name, address, onUse, onUseNumber }: { phone: string; name: string; address: string; onUse: (c: { name: string; address: string }) => void; onUseNumber: (phone: string) => void }) {
   const q = useCustomerByPhone(phone)
   const c = q.data
+  const nums = useCustomerNumbers(c?.id ?? null)
   if (!c) return null
+  const key = phoneKey(phone)
+  const choices = [{ phone: c.phone ?? '', label: 'main' as string | null }, ...(nums.data ?? []).map((n) => ({ phone: n.phone, label: n.label }))].filter((n) => n.phone && phoneKey(n.phone) !== key)
   const same = c.name.trim() === name.trim() && c.address.trim() === address.trim()
   return (
     <div className="span-all card--note" role="status">
       <strong>Returning customer {c.display_id}:</strong> {c.name}{c.address ? `, ${c.address}` : ''}.{' '}
       {same ? 'These details are already filled in.' : <button type="button" className="btn btn--small" onClick={() => onUse({ name: c.name, address: c.address })}>Use these details</button>}
+      {choices.length > 0 && (nums.data?.length ?? 0) > 0 && (
+        <div className="returning__numbers">Other numbers: {choices.map((n) => (
+          <button key={n.phone} type="button" className="btn btn--small" onClick={() => onUseNumber(n.phone)}>{n.phone}{n.label ? ` (${n.label})` : ''}</button>))}
+        </div>)}
     </div>
   )
 }
@@ -324,7 +332,20 @@ export function OrderForm({ mode, defaults, tables, currency, marginPercent, tod
           <Field label="Customer name" autoComplete="off" error={errors.customer_name?.message} {...register('customer_name')} />
           <Field label="Contact number" type="tel" inputMode="tel" autoComplete="off" error={errors.contact_number?.message} hint="7 to 15 digits. A leading + is fine." {...register('contact_number')} />
           {recognizeCustomers && !editing && !legacy && <ReturningCustomer phone={w.contact_number ?? ''} name={w.customer_name ?? ''} address={w.address ?? ''}
-            onUse={(c) => { setValue('customer_name', c.name, { shouldDirty: true }); if (c.address) setValue('address', c.address, { shouldDirty: true }) }} />}
+            onUse={(c) => { setValue('customer_name', c.name, { shouldDirty: true }); if (c.address) setValue('address', c.address, { shouldDirty: true }) }}
+            onUseNumber={(p) => setValue('contact_number', p, { shouldDirty: true, shouldValidate: true })} />}
+          <div className="span-all contacts">
+            {(w.extra_contacts ?? []).map((_, ci) => (
+              <div key={ci} className="contacts__row">
+                <Field label={`Other number ${ci + 1}`} type="tel" inputMode="tel" autoComplete="off" error={(errors.extra_contacts?.[ci]?.phone as Err)?.message} {...register(`extra_contacts.${ci}.phone`)} />
+                <Field label={`Label for other number ${ci + 1} (optional)`} autoComplete="off" hint="For example WhatsApp" error={(errors.extra_contacts?.[ci]?.label as Err)?.message} {...register(`extra_contacts.${ci}.label`)} />
+                <button type="button" className="btn btn--icon btn--soft-danger" aria-label={`Remove other number ${ci + 1}`} title="Remove"
+                  onClick={() => setValue('extra_contacts', (w.extra_contacts ?? []).filter((_, k) => k !== ci), { shouldDirty: true, shouldValidate: true })}><Trash2 size={16} aria-hidden="true" /></button>
+              </div>))}
+            {(w.extra_contacts ?? []).length < MAX_EXTRA_CONTACTS && (
+              <button type="button" className="btn btn--add btn--small" onClick={() => setValue('extra_contacts', [...(w.extra_contacts ?? []), { phone: '', label: '' }], { shouldDirty: true })}>
+                <Plus size={14} aria-hidden="true" />Add another number</button>)}
+          </div>
           <div className="field span-all">
             <div className="field__label"><label htmlFor="of-address">Delivery address</label></div>
             <textarea id="of-address" rows={2} aria-invalid={errors.address ? true : undefined} aria-describedby={errors.address ? 'of-address-err' : undefined} {...register('address')} />

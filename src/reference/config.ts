@@ -27,6 +27,8 @@ export interface TableConfig {
   addLabel: string
   /** rows have a sort_order and are arranged by dragging; the number itself is never shown */
   sortable?: boolean
+  /** the full name of a row when it is built from several columns (used for sorting, search and button labels) */
+  rowLabel?: (r: Row) => string
 }
 
 const by = (t: Tables, table: string, id: unknown) => t[table]?.find((r) => r.id === id)
@@ -65,9 +67,11 @@ const RAW_TABLES: TableConfig[] = [
   { id: 'suppliers', table: 'suppliers', group: 'Suppliers', title: 'Suppliers', addLabel: 'supplier', help: 'Tick what each supplier can supply: blank garments, prints or packing. Inventory uses this to suggest suppliers when you receive stock.',
     columns: [name, { key: 'supplies_products', label: 'Blank garments', kind: 'bool' }, { key: 'supplies_prints', label: 'Prints', kind: 'bool' }, { key: 'supplies_packing', label: 'Packing', kind: 'bool' },
       { key: 'notes', label: 'Notes', kind: 'text', optional: true }] },
-  simple('packing_items', 'Packing', 'Packing items', 'packing item',
-    'List each packing item once. Add stock under Inventory (Receive stock) and set the customer price on the Price list. Tick "Once per order" for things used once per parcel, like the courier bag; everything else is added to each item.',
-    [{ key: 'per_order', label: 'Once per order (not per item)', kind: 'bool' }, { key: 'add_by_default', label: 'Add automatically to new items / orders', kind: 'bool' }]),
+  { id: 'packing_items', table: 'packing_items', group: 'Packing', title: 'Packing items', addLabel: 'packing item', sortable: true,
+    help: 'List each packing item once. Items that come in sizes (zip lock bags, courier bags) are one item per size: put the item in "Item" and the size in "Size / variation", for example Zip lock bag and 10 x 14. Each size has its own price, stock and low-stock alert. Add stock under Inventory (Receive stock) and set the customer price on the Price list. Tick "Once per order" for things used once per parcel, like the courier bag; everything else is added to each item.',
+    rowLabel: (r) => String(r.name ?? ''),
+    columns: [{ key: 'group_name', label: 'Item', kind: 'text', hint: 'For example Zip lock bag' }, { key: 'variant', label: 'Size / variation', kind: 'text', optional: true, hint: 'For example 10 x 14. Leave blank if there is only one size.' },
+      { key: 'per_order', label: 'Once per order (not per item)', kind: 'bool' }, { key: 'add_by_default', label: 'Add automatically to new items / orders', kind: 'bool' }, order] },
   simple('courier_partners', 'Courier', 'Courier partners', 'courier partner', 'The courier companies you ship with. Add these first, then the shipping methods and delivery areas, then the rates.'),
   simple('courier_lanes', 'Courier', 'Shipping methods', 'shipping method', 'How the parcel travels, for example domestic, air.'),
   simple('courier_categories', 'Courier', 'Delivery areas', 'delivery area', 'Where the parcel goes, for example Colombo 1-15, suburbs, outstation.'),

@@ -157,11 +157,11 @@ export function InventoryPage() {
   // The dashboard links here with ?kind=blank|print|packing&low=1
   const [sp, setSp] = useSearchParams()
   const kindParam = sp.get('kind')
-  const [kind, setKind] = useState<Kind>(kindParam === 'blank' || kindParam === 'packing' ? kindParam : 'packing')
+  const [kind, setKind] = useState<Kind>(kindParam === 'blank' || kindParam === 'packing' ? kindParam : 'blank')
   const lowOnly = sp.get('low') === '1'
   const showAll = () => setSp((p) => { const n = new URLSearchParams(p); n.delete('low'); return n }, { replace: true })
   const [showTransfers, setShowTransfers] = useState(kindParam === 'print')
-  const [prefill, setPrefill] = useState<StockKey>(blankKey('packing'))
+  const [prefill, setPrefill] = useState<StockKey>(blankKey('blank'))
   const [formKey, setFormKey] = useState(0)
 
   if (ref.isPending || stock.isPending || settings.isPending) return <><h1>Inventory</h1><LoadingState label="Loading stock…" /></>

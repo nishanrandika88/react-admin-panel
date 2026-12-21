@@ -10,7 +10,7 @@ export interface StockKey {
   print_type_id: string; print_size_id: string
   packing_item_id: string
 }
-export const blankKey = (kind: Kind = 'packing'): StockKey => ({ kind, variant_id: '', color_id: '', gsm_id: '', fabric_id: '', size_id: '', print_type_id: '', print_size_id: '', packing_item_id: '' })
+export const blankKey = (kind: Kind = 'blank'): StockKey => ({ kind, variant_id: '', color_id: '', gsm_id: '', fabric_id: '', size_id: '', print_type_id: '', print_size_id: '', packing_item_id: '' })
 
 /** Same text as the database's stock_key(), so alerts and levels line up even for items with no movements yet. */
 export function stockKey(k: StockKey): string {

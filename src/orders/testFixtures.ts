@@ -34,7 +34,7 @@ export const item = (o: Partial<ItemFormValues> = {}): ItemFormValues => ({
 })
 
 export const form = (o: Partial<OrderFormValues> = {}): OrderFormValues => ({
-  ordered_date: '2026-12-10', customer_name: 'Test Customer', contact_number: '+94 71 234 5678', address: '1 Placeholder Rd',
+  ordered_date: '2026-12-10', customer_name: 'Test Customer', contact_number: '+94 71 234 5678', extra_contacts: [], address: '1 Placeholder Rd',
   payment_type: 'paid', tracking_number: '', note: '',
   courier_partner_id: 'cp1', courier_lane_id: 'cl1', courier_category_id: 'cc1', weight_kg: '1.5', courier_override: '', courier_reason: '',
   extra_packing: [], extra_packing_manual: '', extra_packing_reason: '', items: [item()], ...o,

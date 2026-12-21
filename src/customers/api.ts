@@ -1,14 +1,17 @@
 import { keepPreviousData, useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { getSupabase } from '../lib/supabase'
 import { cleanSearchText } from '../orders/search'
-import { canLookUp, phoneKey } from './phone'
+import { canLookUp, numberSearchTerms, phoneKey } from './phone'
 
 export const CUSTOMERS_KEY = ['customers'] as const
 export const CUSTOMER_PAGE = 25
 
+export interface CustomerNumber { phone_key: string; phone: string; label: string | null; kind: 'merged' | 'added'; customer_id: string }
 export interface Customer {
   id: string; display_id: string; name: string; phone: string; email: string | null; address: string; notes: string | null
   archived_at: string | null; created_at: string; merged_into_id: string | null
+  /** other contact numbers (the main one is `phone`); filled in by the customer list */
+  others?: CustomerNumber[]
 }
 const COLS = 'id,display_id,name,phone,email,address,notes,archived_at,created_at,merged_into_id'
 
@@ -29,14 +32,62 @@ export const useCustomers = (q: string, page: number, showInactive: boolean) => 
     const text = cleanSearchText(q)
     if (text) {
       const v = `"*${text}*"`
-      query = query.or(['name', 'phone', 'display_id'].map((c) => `${c}.ilike.${v}`).join(','))
+      // a typed number also matches however the number was saved (0771234567, +94 77 123 4567), through the normalised key
+      const terms = numberSearchTerms(q)
+      const keyConds = terms.map((k) => `phone_key.ilike."*${k}*"`)
+      const conds = ['name', 'phone', 'display_id'].map((c) => `${c}.ilike.${v}`).concat(keyConds)
+      // a customer is also found by any of their other numbers
+      const alias = await getSupabase().from('customer_aliases').select('customer_id').or([`phone.ilike.${v}`, ...keyConds].join(',')).limit(50)
+      const ids = [...new Set(((alias.data ?? []) as { customer_id: string }[]).map((a) => a.customer_id))]
+      if (ids.length) conds.push(`id.in.(${ids.join(',')})`)
+      query = query.or(conds.join(','))
     }
     if (!showInactive) query = query.is('archived_at', null)
     const { data, error, count } = await query.order('name').range(page * CUSTOMER_PAGE, (page + 1) * CUSTOMER_PAGE - 1)
     if (error) throw new Error('Could not load customers. Check your connection and try again.')
-    return { rows: (data ?? []) as Customer[], total: count ?? 0 }
+    const rows = (data ?? []) as Customer[]
+    if (rows.length) {
+      const nums = await getSupabase().from('customer_aliases').select('phone_key,phone,label,kind,customer_id').in('customer_id', rows.map((r) => r.id)).order('created_at')
+      const by = new Map<string, CustomerNumber[]>()
+      for (const n of (nums.data ?? []) as CustomerNumber[]) by.set(n.customer_id, [...(by.get(n.customer_id) ?? []), n])
+      for (const r of rows) r.others = by.get(r.id) ?? []
+    }
+    return { rows, total: count ?? 0 }
   },
 })
+
+/** The other numbers of one customer (newest last). */
+export const useCustomerNumbers = (customerId: string | null) => useQuery({
+  queryKey: [...CUSTOMERS_KEY, 'numbers', customerId],
+  enabled: !!customerId,
+  queryFn: async (): Promise<CustomerNumber[]> => {
+    const { data, error } = await getSupabase().from('customer_aliases').select('phone_key,phone,label,kind,customer_id').eq('customer_id', customerId!).order('created_at')
+    if (error) throw new Error('Could not load the other numbers. Check your connection and try again.')
+    return (data ?? []) as CustomerNumber[]
+  },
+})
+
+export function useAddCustomerPhone() {
+  const qc = useQueryClient()
+  return useMutation({
+    mutationFn: async (a: { customerId: string; phone: string; label: string }) => {
+      const { error } = await getSupabase().rpc('add_customer_phone', { p_customer: a.customerId, p_phone: a.phone.trim(), p_label: a.label.trim() || null })
+      if (error) throw new CustomerError(explain(error))
+    },
+    onSuccess: () => qc.invalidateQueries({ queryKey: CUSTOMERS_KEY }),
+  })
+}
+
+export function useRemoveCustomerPhone() {
+  const qc = useQueryClient()
+  return useMutation({
+    mutationFn: async (phoneKey: string) => {
+      const { error } = await getSupabase().rpc('remove_customer_phone', { p_phone_key: phoneKey })
+      if (error) throw new CustomerError(explain(error))
+    },
+    onSuccess: () => qc.invalidateQueries({ queryKey: CUSTOMERS_KEY }),
+  })
+}
 
 /** The saved customer for a typed phone number (used on the order form to recognise a returning customer). */
 export const useCustomerByPhone = (phone: string) => useQuery({
@@ -67,6 +118,23 @@ export function useSaveCustomer() {
       const { data, error } = await db.update(toRow(values)).eq('id', id).select('id')
       if (error) throw new CustomerError(explain(error))
       if (!data?.length) throw new CustomerError(explain({ code: '42501' }))
+    },
+    onSuccess: () => qc.invalidateQueries({ queryKey: CUSTOMERS_KEY }),
+  })
+}
+
+export interface NewNumber { phone: string; label: string }
+/** Creates a customer together with their other numbers in one step: all saved, or none (a refused number stops it with the reason). */
+export function useCreateCustomerWithNumbers() {
+  const qc = useQueryClient()
+  return useMutation({
+    mutationFn: async ({ values, numbers }: { values: CustomerInput; numbers: NewNumber[] }) => {
+      const r = toRow(values)
+      const { error } = await getSupabase().rpc('create_customer', {
+        p_name: r.name, p_phone: r.phone, p_email: r.email, p_address: r.address, p_notes: r.notes,
+        p_phones: numbers.map((n) => ({ phone: n.phone.trim(), label: n.label.trim() || null })),
+      })
+      if (error) throw new CustomerError(explain(error))
     },
     onSuccess: () => qc.invalidateQueries({ queryKey: CUSTOMERS_KEY }),
   })

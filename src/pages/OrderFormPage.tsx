@@ -68,7 +68,7 @@ export function OrderFormPage({ mode }: { mode: 'create' | 'edit' }) {
       return { ...base, snapshot: { key: priceKey(base), tshirt: i.tshirt_price_minor ?? 0, print: i.print_price_minor ?? 0, packaging: i.packaging_price_minor ?? 0 } }
     }
     defaults = {
-      ordered_date: o.ordered_date, customer_name: o.customer_name, contact_number: o.contact_number, address: o.address,
+      ordered_date: o.ordered_date, customer_name: o.customer_name, contact_number: o.contact_number, extra_contacts: (o.extra_contact_numbers ?? []).map((x) => ({ phone: x.phone, label: x.label ?? '' })), address: o.address,
       payment_type: o.payment_type, tracking_number: o.tracking_number ?? '', note: o.note ?? '',
       courier_partner_id: o.courier_partner_id ?? '', courier_lane_id: o.courier_lane_id ?? '', courier_category_id: o.courier_category_id ?? '',
       weight_kg: o.weight_kg === null ? '' : String(o.weight_kg), courier_override: mm(o.courier_override_minor), courier_reason: o.courier_reason ?? '',

@@ -165,6 +165,22 @@ describe('order form validation', () => {
     expect(m.order).toMatchObject({ extra_packing_manual_minor: 25000, extra_packing_reason: 'Quoted' })
     expect(toSavePayload(form(), 2, tables, { editing: true, legacy: true }).order).not.toHaveProperty('extra_packing')
   })
+  it('other contact numbers: blank rows are ignored; filled ones must be valid, not repeated and not the main number', () => {
+    expect(errs(form({ extra_contacts: [{ phone: '', label: '' }] }))).toEqual({})
+    expect(errs(form({ extra_contacts: [{ phone: '0722222222', label: 'WhatsApp' }, { phone: '+94 71 333 3333', label: '' }] }))).toEqual({})
+    expect(errs(form({ extra_contacts: [{ phone: 'abc', label: '' }] }))['extra_contacts.0.phone']).toMatch(/valid contact number/)
+    expect(errs(form({ extra_contacts: [{ phone: '071 234 5678', label: '' }] }))['extra_contacts.0.phone']).toMatch(/already listed/)      // same as the main +94 71 234 5678
+    expect(errs(form({ extra_contacts: [{ phone: '0722222222', label: '' }, { phone: '072 222 2222', label: '' }] }))['extra_contacts.1.phone']).toMatch(/already listed/)
+    expect(errs(form({ extra_contacts: [{ phone: '0722222222', label: 'x'.repeat(31) }] }))['extra_contacts.0.label']).toBeTruthy()
+    expect(errs(form({ extra_contacts: Array.from({ length: 5 }, (_, i) => ({ phone: `07200000${i}${i}0`, label: '' })) }))['extra_contacts']).toMatch(/Up to 4/)
+  })
+  it('other contact numbers go into the save payload trimmed, without blank rows, for legacy orders too', () => {
+    const rows = [{ phone: ' 0722222222 ', label: ' WhatsApp ' }, { phone: '', label: 'ignored' }, { phone: '0713333333', label: '' }]
+    const expected = [{ phone: '0722222222', label: 'WhatsApp' }, { phone: '0713333333', label: null }]
+    expect(toSavePayload(form({ extra_contacts: rows }), 2, tables, { editing: false }).order).toMatchObject({ extra_contact_numbers: expected })
+    expect(toSavePayload(form({ extra_contacts: rows }), 2, tables, { editing: true, legacy: true }).order).toMatchObject({ extra_contact_numbers: expected })
+    expect(toSavePayload(form(), 2, tables, { editing: false }).order).toMatchObject({ extra_contact_numbers: [] })
+  })
   it('legacy orders only validate their details', () => {
     expect(errs(form({ items: [], courier_partner_id: '', weight_kg: '' }), true, { legacy: true })).toEqual({})
     expect(errs(form({ items: [], customer_name: '' }), true, { legacy: true })).toHaveProperty('customer_name')

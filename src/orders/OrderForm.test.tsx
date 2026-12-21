@@ -165,6 +165,35 @@ describe('OrderForm', () => {
     expect(totals()).toHaveTextContent('Subtotal (1 item)LKR 2,500.00')
   })
 
+  it('adds, labels and removes other contact numbers (up to 4) and sends them with the order', async () => {
+    const { onSubmit } = setup()
+    expect(screen.queryByLabelText('Other number 1')).not.toBeInTheDocument()
+    await userEvent.click(screen.getByRole('button', { name: 'Add another number' }))
+    await userEvent.type(screen.getByLabelText('Other number 1'), '0722222222')
+    await userEvent.type(screen.getByLabelText('Label for other number 1 (optional)'), 'WhatsApp')
+    await userEvent.click(screen.getByRole('button', { name: 'Add another number' }))
+    await userEvent.type(screen.getByLabelText('Other number 2'), '0713333333')
+    await userEvent.click(screen.getByRole('button', { name: 'Remove other number 2' }))
+    expect(screen.queryByLabelText('Other number 2')).not.toBeInTheDocument()
+    for (let i = 0; i < 3; i++) await userEvent.click(screen.getByRole('button', { name: 'Add another number' }))
+    expect(screen.queryByRole('button', { name: 'Add another number' })).not.toBeInTheDocument()   // 4 is the limit
+    for (const n of [4, 3, 2]) await userEvent.click(screen.getByRole('button', { name: `Remove other number ${n}` }))
+    await fillOrder()
+    await userEvent.click(screen.getByRole('button', { name: 'Create order' }))
+    expect(await screen.findByText('Choose a category.')).toBeInTheDocument()                          // the rest of the form still has to be valid
+    expect(onSubmit).not.toHaveBeenCalled()
+    expect(screen.getByLabelText('Other number 1')).toHaveValue('0722222222')
+  })
+  it('a repeated number is flagged next to the field', async () => {
+    setup()
+    await fillOrder()
+    await userEvent.click(screen.getByRole('button', { name: 'Add another number' }))
+    await userEvent.type(screen.getByLabelText('Other number 1'), '071 234 5678')
+    await userEvent.click(screen.getByRole('button', { name: 'Create order' }))
+    expect(await screen.findByText('That number is already listed on this order.')).toBeInTheDocument()
+    expect(screen.getByLabelText('Other number 1')).toHaveAttribute('aria-invalid', 'true')
+  })
+
   it('shows inline errors, submits nothing, and keeps everything typed', async () => {
     const { onSubmit } = setup()
     await userEvent.type(screen.getByLabelText('Customer name'), 'Test Customer')

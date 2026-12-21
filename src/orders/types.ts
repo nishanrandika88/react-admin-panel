@@ -36,6 +36,8 @@ export interface Order {
   customer_name: string
   address: string
   contact_number: string
+  /** up to 4 more numbers for this order (second SIM, WhatsApp, a relative) */
+  extra_contact_numbers: { phone: string; label: string | null }[]
   courier_charge_minor: number
   payment_type: PaymentType
   tracking_number: string | null

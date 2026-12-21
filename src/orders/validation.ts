@@ -10,6 +10,8 @@ export function isValidPhone(raw: string): boolean {
   return digits >= 7 && digits <= 15
 }
 
+export interface ContactLine { phone: string; label: string }
+export const MAX_EXTRA_CONTACTS = 4
 export interface PackingLine { packing_item_id: string; quantity: string }
 export interface PrintLine { design_id: string; print_size_id: string; print_location_id: string }
 export interface ItemSnapshot { key: string; tshirt: number; print: number; packaging: number }
@@ -44,6 +46,8 @@ export interface OrderFormValues {
   ordered_date: string
   customer_name: string
   contact_number: string
+  /** other numbers for this order; rows left blank are ignored */
+  extra_contacts: ContactLine[]
   address: string
   payment_type: 'paid' | 'cod'
   tracking_number: string
@@ -137,6 +141,7 @@ export function makeOrderSchema(ctx: SchemaContext) {
     ordered_date: s,
     customer_name: text(MSG.name, 120),
     contact_number: s.refine(isValidPhone, MSG.phone),
+    extra_contacts: z.array(z.object({ phone: s, label: s.max(30, 'Use 30 characters or fewer.') })).max(MAX_EXTRA_CONTACTS, `Up to ${MAX_EXTRA_CONTACTS} other numbers.`),
     address: text(MSG.address, 400),
     payment_type: z.enum(['paid', 'cod']),
     tracking_number: z.string().trim().max(80, 'Use 80 characters or fewer.'),
@@ -147,6 +152,14 @@ export function makeOrderSchema(ctx: SchemaContext) {
   }).superRefine((v, c) => {
     if (!ctx.editing && !(/^\d{4}-\d{2}-\d{2}$/.test(v.ordered_date) && !Number.isNaN(Date.parse(v.ordered_date)) && v.ordered_date <= ctx.today))
       c.addIssue({ code: 'custom', path: ['ordered_date'], message: MSG.date })
+    const keys = new Set<string>([v.contact_number.replace(/\D/g, '').slice(-9)])
+    v.extra_contacts.forEach((x, i) => {
+      if (x.phone.trim() === '') return                      // an empty row is ignored
+      const key = x.phone.replace(/\D/g, '').slice(-9)
+      if (!isValidPhone(x.phone)) c.addIssue({ code: 'custom', path: ['extra_contacts', i, 'phone'], message: MSG.phone })
+      else if (keys.has(key)) c.addIssue({ code: 'custom', path: ['extra_contacts', i, 'phone'], message: 'That number is already listed on this order.' })
+      keys.add(key)
+    })
     if (ctx.legacy) return
     if (!v.items.some((i) => !i.cancel)) c.addIssue({ code: 'custom', path: ['items'], message: MSG.items })
     const seen = new Set<string>()
@@ -179,6 +192,7 @@ export function toSavePayload(v: OrderFormValues, minorDigits: number, tables: T
   const m = (x: string) => (x.trim() === '' ? null : parseMoney(x, minorDigits))
   const order: Record<string, unknown> = {
     customer_name: v.customer_name.trim(), contact_number: v.contact_number.trim(), address: v.address.trim(), payment_type: v.payment_type,
+    extra_contact_numbers: v.extra_contacts.filter((x) => x.phone.trim() !== '').map((x) => ({ phone: x.phone.trim(), label: x.label.trim() || null })),
     tracking_number: v.tracking_number.trim() || null, note: v.note.trim() || null,
     courier_partner_id: v.courier_partner_id || null, courier_lane_id: v.courier_lane_id || null, courier_category_id: v.courier_category_id || null,
     weight_kg: v.weight_kg.trim() === '' ? null : Number(v.weight_kg), courier_override_minor: m(v.courier_override),

@@ -50,8 +50,18 @@ const staff = () => fakeAuth({ status: 'signedIn', profile: staffProfile })
 const tab = (n: string) => userEvent.click(screen.getByRole('button', { name: n }))
 
 describe('InventoryPage', () => {
+  it('opens on Blank garments, and the Receive and Adjust forms also start on Blank garments', async () => {
+    renderWithAuth(<InventoryPage />, admin())
+    expect(await screen.findByRole('button', { name: 'Blank garments' })).toHaveAttribute('aria-pressed', 'true')
+    expect(screen.getByRole('button', { name: 'Packing items' })).toHaveAttribute('aria-pressed', 'false')
+    await tab('Receive stock')
+    expect(screen.getByLabelText('Stock type')).toHaveValue('blank')
+    await tab('Adjust stock')
+    expect(screen.getByLabelText('Stock type')).toHaveValue('blank')
+  })
+
   it('lists packing stock with every active item (even with no stock), flags low stock, and shows how on hand adds up', async () => {
-    renderWithAuth(<InventoryPage />, staff())
+    renderWithAuth(<InventoryPage />, staff(), '/inventory?kind=packing')
     const bag = (await screen.findByRole('rowheader', { name: 'Bag' })).closest('tr')!
     expect(bag).toHaveTextContent('10')           // received
     expect(bag).toHaveTextContent('12')           // used
@@ -77,7 +87,7 @@ describe('InventoryPage', () => {
   })
 
   it('blank garments have their own list; negative stock is shown as Short', async () => {
-    renderWithAuth(<InventoryPage />, staff())
+    renderWithAuth(<InventoryPage />, staff(), '/inventory?kind=packing')
     await screen.findByRole('rowheader', { name: 'Bag' })
     await tab('Blank garments')
     const row = (await screen.findByRole('rowheader', { name: /Prod A › Type X · Sand · 190 GSM · Cotton · M/ })).closest('tr')!
@@ -85,7 +95,7 @@ describe('InventoryPage', () => {
   })
 
   it('staff can receive stock but not adjust or set alerts', async () => {
-    renderWithAuth(<InventoryPage />, staff())
+    renderWithAuth(<InventoryPage />, staff(), '/inventory?kind=packing')
     await screen.findByRole('rowheader', { name: 'Bag' })
     expect(screen.queryByRole('button', { name: 'Adjust stock' })).not.toBeInTheDocument()
     expect(screen.queryByRole('button', { name: 'Set alert' })).not.toBeInTheDocument()
@@ -93,7 +103,7 @@ describe('InventoryPage', () => {
   })
 
   it('receiving: the item is chosen once, suppliers are filtered to those supplying it, money becomes minor units, and the form stays for the next one', async () => {
-    renderWithAuth(<InventoryPage />, staff())
+    renderWithAuth(<InventoryPage />, staff(), '/inventory?kind=packing')
     await userEvent.click(await screen.findByRole('button', { name: 'Receive stock for Bag' }))     // prefills the item
     expect(screen.getByLabelText('Packing item')).toHaveValue('k1')
     const sup = screen.getByLabelText('Supplier (optional)')
@@ -114,7 +124,7 @@ describe('InventoryPage', () => {
 
   it('a server rejection keeps what was typed', async () => {
     db.writeError = { hint: 'user', message: 'The packing item "Bag" is deactivated.' }
-    renderWithAuth(<InventoryPage />, staff())
+    renderWithAuth(<InventoryPage />, staff(), '/inventory?kind=packing')
     await userEvent.click(await screen.findByRole('button', { name: 'Receive stock for Bag' }))
     await userEvent.type(screen.getByLabelText('Quantity received'), '7')
     await userEvent.click(screen.getByRole('button', { name: 'Record receipt' }))
@@ -123,7 +133,7 @@ describe('InventoryPage', () => {
   })
 
   it('blank garment receipts need the whole key and send the product from the product type', async () => {
-    renderWithAuth(<InventoryPage />, admin())
+    renderWithAuth(<InventoryPage />, admin(), '/inventory?kind=packing')
     await screen.findByRole('rowheader', { name: 'Bag' })
     await tab('Receive stock')
     await userEvent.selectOptions(screen.getByLabelText('Stock type'), 'blank')
@@ -141,7 +151,7 @@ describe('InventoryPage', () => {
   })
 
   it('prints are received in the same form: choose Prints, then the artwork and print size', async () => {
-    renderWithAuth(<InventoryPage />, staff())
+    renderWithAuth(<InventoryPage />, staff(), '/inventory?kind=packing')
     await screen.findByRole('rowheader', { name: 'Bag' })
     await tab('Receive stock')
     await userEvent.selectOptions(screen.getByLabelText('Stock type'), 'prints')
@@ -156,7 +166,7 @@ describe('InventoryPage', () => {
     expect(await screen.findByText(/Received 10 × Design One prints \(A4\)/)).toBeInTheDocument()
   })
   it('admin adjustments need a reason and allow a negative change', async () => {
-    renderWithAuth(<InventoryPage />, admin())
+    renderWithAuth(<InventoryPage />, admin(), '/inventory?kind=packing')
     await userEvent.click(await screen.findByRole('button', { name: 'Adjust stock for Bag' }))
     await userEvent.type(screen.getByLabelText(/Change by/), '-3')
     await userEvent.click(screen.getByRole('button', { name: 'Save adjustment' }))
@@ -168,7 +178,7 @@ describe('InventoryPage', () => {
   })
 
   it('admin sets a low-stock alert', async () => {
-    renderWithAuth(<InventoryPage />, admin())
+    renderWithAuth(<InventoryPage />, admin(), '/inventory?kind=packing')
     const row = (await screen.findByRole('rowheader', { name: 'Tag' })).closest('tr')!
     await userEvent.click(within(row).getByRole('button', { name: 'Set alert' }))
     await userEvent.clear(within(row).getByLabelText(/Alert when on hand/)); await userEvent.type(within(row).getByLabelText(/Alert when on hand/), '4')
@@ -177,7 +187,7 @@ describe('InventoryPage', () => {
   })
 
   it('history shows what came in, from whom, at what cost', async () => {
-    renderWithAuth(<InventoryPage />, staff())
+    renderWithAuth(<InventoryPage />, staff(), '/inventory?kind=packing')
     await screen.findByRole('rowheader', { name: 'Bag' })
     await tab('History')
     const row = (await screen.findByText('2026-12-10')).closest('tr')!
@@ -189,7 +199,7 @@ describe('InventoryPage', () => {
 
   it('stock taken by a product order counts: on hand, used and reserved follow the availability view, not just the older order lines', async () => {
     db.data.stock_availability = [{ stock_key: 'packing::::::::k1', on_hand: '1', reserved: '2' }]     // an order dispatched 2 more than stock_levels knows about
-    renderWithAuth(<InventoryPage />, staff())
+    renderWithAuth(<InventoryPage />, staff(), '/inventory?kind=packing')
     const bag = (await screen.findByRole('rowheader', { name: 'Bag' })).closest('tr')!
     expect(within(bag).getByText('1').closest('td')).toHaveTextContent('Low')               // on hand 1
     expect(bag.querySelector('td[data-label="Used by orders"]')).toHaveTextContent('14')       // 10 received + 5 adjusted - 1 on hand
@@ -197,7 +207,7 @@ describe('InventoryPage', () => {
   })
 
   it('prints (kept per artwork and size) are listed on Stock levels too, read-only', async () => {
-    renderWithAuth(<InventoryPage />, staff())
+    renderWithAuth(<InventoryPage />, staff(), '/inventory?kind=packing')
     await screen.findByRole('rowheader', { name: 'Bag' })
     await tab('Prints (by artwork)')
     const row = (await screen.findByRole('rowheader', { name: /Prints · Design One · A4/ })).closest('tr')!
@@ -210,7 +220,7 @@ describe('InventoryPage', () => {
   })
 
   it('history lists print receipts (kept per artwork and size) with the other deliveries', async () => {
-    renderWithAuth(<InventoryPage />, staff())
+    renderWithAuth(<InventoryPage />, staff(), '/inventory?kind=packing')
     await screen.findByRole('rowheader', { name: 'Bag' })
     await tab('History')
     const row = (await screen.findByText('Prints · Design One · A4')).closest('tr')!
@@ -218,7 +228,7 @@ describe('InventoryPage', () => {
     expect(row).toHaveTextContent('+30')
   })
   it('history also lists each time a dispatched order used stock, with the order number', async () => {
-    renderWithAuth(<InventoryPage />, staff())
+    renderWithAuth(<InventoryPage />, staff(), '/inventory?kind=packing')
     await screen.findByRole('rowheader', { name: 'Bag' })
     await tab('History')
     const row = (await screen.findByText('Used by order')).closest('tr')!
