@@ -95,7 +95,9 @@ describe('artworks', () => {
   it('staff can read but not write; "No print" cannot be an artwork technique; the pre-made product tables are gone', async () => {
     await setup()
     expect((await asUser(db, staff, () => db.query('select * from public.designs'))).rows).toHaveLength(1)
-    expect(await rejected(asUser(db, staff, () => db.query("insert into public.designs (name) values ('Nope')")))).toBe(true)
+    expect((await asUser(db, staff, () => db.query("insert into public.designs (name) values ('Added by staff') returning id"))).rows).toHaveLength(1)
+    expect(await rejected(asUser(db, staff, () => db.query("insert into public.designs (name, is_active) values ('Hidden', false)")))).toBe(true)
+    expect((await asUser(db, staff, () => db.query("update public.designs set name = 'Nope'"))).affectedRows).toBe(0)
     const none = (await one<{ id: string }>("select id from public.print_types where is_none")).id
     expect(await rejected(asUser(db, admin, () => db.query("insert into public.designs (name, print_type_id) values ('Bare', $1)", [none])))).toBe(true)
     for (const t of ['sellable_products', 'sellable_variants', 'recipes', 'recipe_lines'])

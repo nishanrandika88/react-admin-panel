@@ -19,11 +19,12 @@ beforeEach(async () => {
 describe('orphan pictures', () => {
   it('lists only old files with no picture record; live and archived records protect their files; new files are left alone', async () => {
     const d = (await db.query<{ id: string }>("insert into public.designs (name) values ('Tiger') returning id")).rows[0]!.id
-    const orphan = path(d), live = path(d), archived = path(d), fresh = path(d)
+    const d2 = (await db.query<{ id: string }>("insert into public.designs (name) values ('Panther') returning id")).rows[0]!.id
+    const orphan = path(d), live = path(d), archived = path(d2), fresh = path(d)
     for (const p of [orphan, live, archived]) await file(p, 3)
     await file(fresh, 0)
     await db.query("insert into public.product_images (design_id, storage_path, mime_type, size_bytes) values ($1,$2,'image/jpeg',10)", [d, live])
-    const arch = (await db.query<{ id: string }>("insert into public.product_images (design_id, storage_path, mime_type, size_bytes) values ($1,$2,'image/jpeg',10) returning id", [d, archived])).rows[0]!.id
+    const arch = (await db.query<{ id: string }>("insert into public.product_images (design_id, storage_path, mime_type, size_bytes) values ($1,$2,'image/jpeg',10) returning id", [d2, archived])).rows[0]!.id
     await db.query('update public.product_images set archived_at = now() where id = $1', [arch])
     expect(await list(admin)).toEqual([orphan])
   })
