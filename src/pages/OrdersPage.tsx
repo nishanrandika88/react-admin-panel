@@ -1,5 +1,5 @@
 import { useState, type FormEvent } from 'react'
-import { Link, useSearchParams } from 'react-router-dom'
+import { Link, useNavigate, useSearchParams } from 'react-router-dom'
 import { EmptyState, ErrorState, LoadingState } from '../components/StateViews'
 import { formatDateOnly } from '../lib/format'
 import { formatMinor } from '../lib/money'
@@ -26,6 +26,7 @@ export function OrdersPage() {
   const set = (patch: Partial<ListParams>) => setSp(toSearchParams({ ...params, page: 1, ...patch }), { replace: true })
   const rangeProblem = rangeError(params)
   const prefs = useDisplayPrefs()
+  const go = useNavigate()
   const list = useOrderList(rangeProblem ? { ...params, from: '', to: '' } : params)
   const submit = (e: FormEvent) => { e.preventDefault(); set({ q: q.trim(), customer: customer.trim() }) }
   const clear = () => { setQ(''); setCustomer(''); setSp(toSearchParams(DEFAULT_PARAMS), { replace: true }) }
@@ -107,16 +108,15 @@ export function OrdersPage() {
             <TableCard footer={<Pager shown={list.data.rows.length} total={list.data.total} page={Math.min(params.page, pages)} pages={pages} onPage={(p) => set({ page: p })} />}>
               <table className="cards-on-phone">
                 <caption className="sr-only">Orders</caption>
-                <thead><tr><th scope="col">Order</th><th scope="col">Ordered</th><th scope="col">Customer</th><th scope="col">Payment</th><th scope="col">Status</th><th scope="col" className="num">Total</th></tr></thead>
+                <thead><tr><th scope="col">Order</th><th scope="col">Customer</th><th scope="col">Payment</th><th scope="col">Status</th><th scope="col" className="num">Total</th></tr></thead>
                 <tbody>
                   {list.data.rows.map((o) => (
-                    <tr key={o.id}>
-                      <td data-label="Order"><Link to={`/orders/${o.id}`}>{o.display_id}</Link></td>
-                      <td data-label="Ordered">{formatDateOnly(o.ordered_date, prefs.format)}</td>
+                    <tr key={o.id} className="row--link" onClick={(e) => { if (!(e.target as HTMLElement).closest('a,button')) go(`/orders/${o.id}`) }}>
+                      <td data-label="Order"><Link to={`/orders/${o.id}`}><strong>{o.display_id}</strong></Link><div className="muted">{formatDateOnly(o.ordered_date, prefs.format)}</div></td>
                       <td data-label="Customer">{o.customer_name}<div className="muted">{o.contact_number}</div></td>
-                      <td data-label="Payment">{o.payment_status ? PAYMENT_STATUS_LABEL[o.payment_status] : PAYMENT_LABEL[o.payment_type]}</td>
+                      <td data-label="Payment"><span className={`badge ${o.payment_status === 'paid' || o.payment_status === 'cod_remitted' ? 'badge--ok' : o.payment_status === 'awaiting_verification' ? 'badge--warn' : ''}`}>{o.payment_status ? PAYMENT_STATUS_LABEL[o.payment_status] : PAYMENT_LABEL[o.payment_type]}</span></td>
                       <td data-label="Status"><StatusBadge status={o.status} />{o.delivery_status && o.delivery_status !== 'not_shipped' && o.status !== 'cancelled' && <div className="muted">{DELIVERY_STATUS_LABEL[o.delivery_status]}</div>}</td>
-                      <td data-label="Total" className="num">{formatMinor(Number(o.order_total_minor), o.currency_code, o.currency_minor_digits)}</td>
+                      <td data-label="Total" className="num"><strong>{formatMinor(Number(o.order_total_minor), o.currency_code, o.currency_minor_digits)}</strong></td>
                     </tr>
                   ))}
                 </tbody>
