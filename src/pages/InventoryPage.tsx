@@ -19,7 +19,7 @@ import { Paged } from '../components/usePaged'
 type Tab = 'levels' | 'availability' | 'receive' | 'adjust' | 'history'
 const TAB_LABEL: Record<Tab, string> = { levels: 'Stock levels', availability: 'Availability', receive: 'Receive stock', adjust: 'Adjust stock', history: 'History' }
 
-function MoveForm({ type, data, today, initial }: { type: 'receipt' | 'adjustment'; data: RefData; today: string; initial: StockKey }) {
+function MoveForm({ type, data, today, initial, startWithPrints = false }: { type: 'receipt' | 'adjustment'; data: RefData; today: string; initial: StockKey; startWithPrints?: boolean }) {
   const m = useStockMutation()
   const [key, setKey] = useState<StockKey>(initial)
   const [qty, setQty] = useState('')
@@ -32,7 +32,7 @@ function MoveForm({ type, data, today, initial }: { type: 'receipt' | 'adjustmen
   const [serverError, setServerError] = useState<string | null>(null)
   const [done, setDone] = useState<string | null>(null)
   // Prints are counted by artwork + print size (their own table), so they get their own two fields in the same form
-  const [prints, setPrints] = useState(false)
+  const [prints, setPrints] = useState(startWithPrints)
   const [design, setDesign] = useState(''), [printSize, setPrintSize] = useState('')
   const cat = useCatalog()
   const printMove = useTransferMovement()
@@ -162,6 +162,7 @@ export function InventoryPage() {
   const showAll = () => setSp((p) => { const n = new URLSearchParams(p); n.delete('low'); return n }, { replace: true })
   const [showTransfers, setShowTransfers] = useState(kindParam === 'print')
   const [prefill, setPrefill] = useState<StockKey>(blankKey('blank'))
+  const [printsPrefill, setPrintsPrefill] = useState(false)
   const [formKey, setFormKey] = useState(0)
 
   if (ref.isPending || stock.isPending || settings.isPending) return <><h1>Inventory</h1><LoadingState label="Loading stock…" /></>
@@ -172,7 +173,7 @@ export function InventoryPage() {
   const today = todayIn(settings.data.timezone)
   const money = (n: number) => formatMinor(n, data.settings.currency_code, data.settings.currency_minor_digits)
   const tabs: Tab[] = isAdmin ? ['levels', 'availability', 'receive', 'adjust', 'history'] : ['levels', 'availability', 'receive', 'history']
-  const go = (to: Tab, k: StockKey) => { setPrefill(k); setFormKey((n) => n + 1); setTab(to) }
+  const go = (to: Tab, k: StockKey, prints = false) => { setPrefill(k); setPrintsPrefill(prints); setFormKey((n) => n + 1); setTab(to) }
 
   const designName = (id: string) => cat.data?.designs.find((d) => d.id === id)?.name ?? '?'
   const tz = settings.data.timezone
@@ -190,7 +191,7 @@ export function InventoryPage() {
     <>
       <div className="page-head"><h1>Inventory <InfoTip label="About inventory">Stock on hand = what you received + adjustments − what orders use. An order sets stock aside (Reserved) when it is created and uses it up when it is dispatched; cancelling puts it back. Extra packing on an order comes off straight away. History lists each use.</InfoTip></h1></div>
       <nav aria-label="Inventory sections"><ul className="tabs">
-        {tabs.map((x) => <li key={x}><button type="button" className="btn" aria-pressed={tab === x} onClick={() => go(x, blankKey(kind))}>{TAB_LABEL[x]}</button></li>)}
+        {tabs.map((x) => <li key={x}><button type="button" className="btn" aria-pressed={tab === x} onClick={() => go(x, blankKey(kind), showTransfers)}>{TAB_LABEL[x]}</button></li>)}
       </ul></nav>
 
       {tab === 'levels' && (
@@ -252,8 +253,8 @@ export function InventoryPage() {
 
       {tab === 'availability' && <AvailabilityPanel tables={t} />}
 
-      {tab === 'receive' && <MoveForm key={`r${formKey}`} type="receipt" data={data} today={today} initial={prefill} />}
-      {tab === 'adjust' && isAdmin && <MoveForm key={`a${formKey}`} type="adjustment" data={data} today={today} initial={prefill} />}
+      {tab === 'receive' && <MoveForm key={`r${formKey}`} type="receipt" data={data} today={today} initial={prefill} startWithPrints={printsPrefill} />}
+      {tab === 'adjust' && isAdmin && <MoveForm key={`a${formKey}`} type="adjustment" data={data} today={today} initial={prefill} startWithPrints={printsPrefill} />}
 
       {tab === 'history' && (
         <section className="stack" aria-labelledby="hi-title">

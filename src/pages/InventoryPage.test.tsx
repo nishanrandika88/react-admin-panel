@@ -51,6 +51,24 @@ const staff = () => fakeAuth({ status: 'signedIn', profile: staffProfile })
 const tab = (n: string) => userEvent.click(screen.getByRole('button', { name: n }))
 
 describe('InventoryPage', () => {
+  it('the Receive and Adjust forms start on the stock type you were looking at: packing items and prints too', async () => {
+    renderWithAuth(<InventoryPage />, admin())
+    await userEvent.click(await screen.findByRole('button', { name: 'Packing items' }))
+    await tab('Receive stock')
+    expect(screen.getByLabelText('Stock type')).toHaveValue('packing')
+    await tab('Stock levels')
+    await userEvent.click(screen.getByRole('button', { name: 'Prints (by artwork)' }))
+    await tab('Receive stock')
+    expect(screen.getByLabelText('Stock type')).toHaveValue('prints')
+    expect(screen.getByLabelText(/Artwork/)).toBeInTheDocument()
+    await tab('Adjust stock')
+    expect(screen.getByLabelText('Stock type')).toHaveValue('prints')
+    await tab('Stock levels')
+    await userEvent.click(screen.getByRole('button', { name: 'Blank garments' }))
+    await tab('Receive stock')
+    expect(screen.getByLabelText('Stock type')).toHaveValue('blank')
+  })
+
   it('opens on Blank garments, and the Receive and Adjust forms also start on Blank garments', async () => {
     renderWithAuth(<InventoryPage />, admin())
     expect(await screen.findByRole('button', { name: 'Blank garments' })).toHaveAttribute('aria-pressed', 'true')
