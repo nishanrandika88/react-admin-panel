@@ -1,9 +1,10 @@
 import { zodResolver } from '@hookform/resolvers/zod'
-import { Check, Plus, Trash2, X } from 'lucide-react'
+import { Check, ChevronDown, Plus, Trash2, X } from 'lucide-react'
 import { useId, useMemo, useState, type ReactNode } from 'react'
 import { useFieldArray, useForm, useWatch, type Control, type FieldErrors, type Resolver, type UseFormRegister, type UseFormSetValue } from 'react-hook-form'
 import { useCustomerByPhone, useCustomerNumbers } from '../customers/api'
 import { phoneKey } from '../customers/phone'
+import { PackingPicker } from './PackingPicker'
 import { orderNeeds, readyMadeKey, shortages } from './needs'
 import { InfoTip } from '../components/InfoTip'
 import { Panel } from '../components/Panel'
@@ -13,18 +14,24 @@ import type { Row } from '../reference/api'
 import { offeredFromPrices } from './offered'
 import type { TshirtPriceRow } from '../reference/pricing'
 import { courierKey, quoteCourier, quoteExtras, quoteItem, quoteOrder, type Part, type Tables } from './quote'
-import { DESIGN_SOURCE_LABEL, PAYMENT_LABEL, TRACKING_LABEL } from './types'
+import { ARTWORK_SOURCE_LABEL, type ArtworkSource } from '../products/api'
+import { NewArtworkInline } from '../products/NewArtworkInline'
+import { PAYMENT_LABEL, TRACKING_LABEL } from './types'
 import { makeOrderSchema, MAX_EXTRA_CONTACTS, type ItemFormValues, type OrderFormValues } from './validation'
 
 /** Packing that is added automatically: per-item defaults on a new item, per-order defaults on a new order. */
-const defaultLines = (tables: Tables | undefined, perOrder: boolean) =>
-  (tables?.packing_items ?? []).filter((r) => !r.archived_at && r.add_by_default === true && (r.per_order === true) === perOrder)
-    .sort((a, b) => Number(a.sort_order ?? 0) - Number(b.sort_order ?? 0)).map((r) => ({ packing_item_id: r.id, quantity: '1' }))
+const defaultLines = (tables: Tables | undefined, perOrder: boolean) => {
+  const seen = new Set<string>()      // sizes of one item are a choice: only the first ticked size is added
+  return (tables?.packing_items ?? []).filter((r) => !r.archived_at && r.add_by_default === true && (r.per_order === true) === perOrder)
+    .sort((a, b) => Number(a.sort_order ?? 0) - Number(b.sort_order ?? 0))
+    .filter((r) => { const k = String(r.group_name ?? r.name ?? r.id); if (seen.has(k)) return false; seen.add(k); return true })
+    .map((r) => ({ packing_item_id: r.id, quantity: '1' }))
+}
 
 export const blankItem = (tables?: Tables): ItemFormValues => ({
   category_id: '', product_id: '', variant_id: '', color_id: '', gsm_id: '', fabric_id: '', importer_id: '', size_id: '',
   prints: [], packing: defaultLines(tables, false), tshirt_manual: '', print_manual: '', packaging_manual: '', manual_reason: '',
-  design_source: 'custom', design_option: '', design_id: '',
+  design_source: 'in_store', design_option: '', design_id: '',
 })
 export const blankOrder = (today: string, tables?: Tables): OrderFormValues => ({
   ordered_date: today, customer_name: '', contact_number: '', extra_contacts: [], address: '', payment_type: 'paid', tracking_number: '', note: '',
@@ -86,9 +93,17 @@ function ShortageNotice({ needs, stock }: { needs: ReturnType<typeof orderNeeds>
   const short = shortages(needs, stock)
   if (short.length === 0) return null
   return (
-    <p className="notice" role="status">
-      Not enough in stock for: {short.map((x) => `${x.label} (need ${x.needed}, ${x.available} available)`).join('; ')}. You can still save the order and receive the stock later.
-    </p>
+    <details className="stock-short" open>
+      <summary className="stock-short__title">Not enough in stock for {short.length} {short.length === 1 ? 'thing' : 'things'}</summary>
+      <div role="status" className="stock-short__body">
+        <ul className="stock-short__list">
+          {short.map((x) => (
+            <li key={x.label}><span>{x.label}</span><span className="stock-short__qty">need {x.needed} · {x.available} available</span></li>
+          ))}
+        </ul>
+        <span className="muted">You can still save the order and receive the stock later.</span>
+      </div>
+    </details>
   )
 }
 
@@ -113,8 +128,36 @@ function ReturningCustomer({ phone, name, address, onUse, onUseNumber }: { phone
   )
 }
 
-function ItemCard({ index, canRemoveNow, tables, control, register, setValue, errors, onRemove, currency, stock }: {
-  stock?: Map<string, number>
+const NEW_ARTWORK = '__new'
+const plural1 = (n: number, one: string) => `${n} ${one}${n === 1 ? '' : 's'}`
+
+function ArtworkChoices({ source, rows }: { source: ArtworkSource; rows: Row[] }) {
+  return (
+    <>
+      <option value="">Choose an artwork…</option>
+      {rows.map((r) => <option key={r.id} value={r.id}>{name(r)}</option>)}
+      <option value={NEW_ARTWORK}>＋ Add a new {ARTWORK_SOURCE_LABEL[source].toLowerCase()} artwork…</option>
+    </>
+  )
+}
+/** Custom artworks are limited to the customer on this order (or to ones not tied to anyone yet). Only this path looks the customer up. */
+function CustomArtworkOptions({ all, phone, selected }: { all: Row[]; phone: string; selected: string }) {
+  const c = useCustomerByPhone(phone).data
+  return <ArtworkChoices source="custom" rows={all.filter((r) => r.id === selected || (c ? r.customer_id === c.id : !r.customer_id))} />
+}
+function ArtworkOptions({ source, tables, phone, selected }: { source: ArtworkSource; tables: Tables; phone: string; selected: string }) {
+  const all = pick(tables, 'designs', selected, (r) => (r.source ?? 'in_house') === source)
+  return source === 'custom' ? <CustomArtworkOptions all={all} phone={phone} selected={selected} /> : <ArtworkChoices source="in_house" rows={all} />
+}
+
+/** The add-an-artwork box of a custom print line: it knows the customer, so the artwork is saved against them. */
+function NewCustomArtwork({ phone, customerName, tables, onCreated, onCancel }: { phone: string; customerName: string; tables: Tables; onCreated: (id: string, t: string) => void; onCancel: () => void }) {
+  const c = useCustomerByPhone(phone).data
+  return <NewArtworkInline source="custom" customerId={c?.id ?? null} customerName={c?.name ?? (customerName.trim() || undefined)} printTypes={tables.print_types ?? []} onCreated={onCreated} onCancel={onCancel} />
+}
+
+function ItemCard({ index, canRemoveNow, tables, control, register, setValue, errors, onRemove, currency, stock, phone, customerName }: {
+  stock?: Map<string, number>; phone: string; customerName: string
   index: number; canRemoveNow: boolean; tables: Tables; control: Control<OrderFormValues>; register: UseFormRegister<OrderFormValues>
   setValue: UseFormSetValue<OrderFormValues>; errors: FieldErrors<OrderFormValues>; onRemove: () => void; currency: { code: string; digits: number }
 }) {
@@ -125,6 +168,11 @@ function ItemCard({ index, canRemoveNow, tables, control, register, setValue, er
   const v = item ?? blankItem()
   const q = useMemo(() => quoteItem(v, tables, currency.digits), [v, tables, currency.digits])  
   const [showAll, setShowAll] = useState(false)
+  const [collapsed, setCollapsed] = useState(false)
+  const open = !collapsed || !!e        // an item with problems always opens, so nothing is hidden after a failed save
+  const label = (t: string, id: string) => String((tables[t] ?? []).find((r) => r.id === id)?.name ?? (tables[t] ?? []).find((r) => r.id === id)?.label ?? '')
+  const summary = [label('product_variants', v.variant_id) || label('products', v.product_id), label('sizes', v.size_id), label('colors', v.color_id), `${plural1(v.prints.length, 'print')}`].filter(Boolean).join(' · ')
+  const [adding, setAdding] = useState<number | null>(null)       // the print line that is adding a new artwork
   const offered = useMemo(() => offeredFromPrices((tables.tshirt_prices ?? []) as unknown as TshirtPriceRow[], v.variant_id,
     { colorId: v.color_id, gsmId: v.gsm_id, fabricId: v.fabric_id, sizeId: v.size_id }), [tables.tshirt_prices, v.variant_id, v.color_id, v.gsm_id, v.fabric_id, v.size_id])
   const narrowed = offered !== null && !showAll
@@ -134,7 +182,6 @@ function ItemCard({ index, canRemoveNow, tables, control, register, setValue, er
   const reg = <K extends keyof ItemFormValues>(k: K) => register(`items.${index}.${k}` as `items.${number}.size_id`)
   const err = (k: keyof ItemFormValues) => (e?.[k] as Err)?.message
   const packing = v.packing ?? []
-  const used = new Set(packing.map((p) => p.packing_item_id))
 
   if (v.cancel) {
     return (
@@ -156,7 +203,17 @@ function ItemCard({ index, canRemoveNow, tables, control, register, setValue, er
 
   return (
     <fieldset className="card item-card">
-      <legend>Item {index + 1}</legend>
+      <legend className="sr-only">Item {index + 1}</legend>
+      <div className={`panel__head item-card__bar${open ? '' : ' panel--closed'}`}>
+        <h2 className="panel__title item-card__title">
+          <button type="button" className="panel__toggle" aria-expanded={open} onClick={() => setCollapsed(open)}>
+            <ChevronDown className="panel__chev" size={16} strokeWidth={2} aria-hidden="true" />
+            Item {index + 1}
+          </button>
+        </h2>
+        {!open && <span className="panel__summary muted">{summary} · <strong>{q.subtotal !== null ? money(q.subtotal) : 'Price not complete'}</strong></span>}
+      </div>
+      <div className="item-card__body" hidden={!open}>
       <h3 className="item-card__sub">Garment</h3>
       <div className="form-grid form-grid--3">
         <Select label="Category" error={err('product_id')} {...productReg}
@@ -207,27 +264,38 @@ function ItemCard({ index, canRemoveNow, tables, control, register, setValue, er
         <h3 className="item-card__sub">Prints <InfoTip label="About prints">Add one row for every print on this shirt: the artwork, its print size and where it goes. Leave it empty for a plain shirt.</InfoTip></h3>
         {prints.map((p, pi) => {
           const art = (tables.designs ?? []).find((d) => d.id === p.design_id)
+          const src: ArtworkSource = p.art_source ?? (art?.source as ArtworkSource | undefined) ?? 'in_house'
           const pe = e?.prints?.[pi]
           const at = `items.${index}.prints.${pi}` as const
+          const pick1 = (id: string) => { setValue(`${at}.design_id`, id, { shouldDirty: true, shouldValidate: !!pe?.design_id }); setValue(`${at}.print_size_id`, ''); setValue(`${at}.print_location_id`, '') }
           return (
-            <div key={pi} className="line-row">
-              <Select label={`Artwork ${pi + 1}`} error={(pe?.design_id as Err)?.message} {...register(`${at}.design_id`)}
-                onChange={(ev) => { void register(`${at}.design_id`).onChange(ev); setValue(`${at}.print_size_id`, ''); setValue(`${at}.print_location_id`, '') }}>
-                <option value="">Choose an artwork…</option>
-                {pick(tables, 'designs', p.design_id).map((r) => <option key={r.id} value={r.id}>{name(r)}</option>)}
-              </Select>
-              <Select label={`Print size ${pi + 1}`} error={(pe?.print_size_id as Err)?.message} disabled={!p.design_id} {...register(`${at}.print_size_id`)}
-                onChange={(ev) => { void register(`${at}.print_size_id`).onChange(ev); setValue(`${at}.print_location_id`, '') }}>
-                <option value="">{p.design_id ? 'Choose a size…' : 'Choose an artwork first'}</option>
-                {pick(tables, 'print_sizes', p.print_size_id, (r) => !!art && r.print_type_id === art.print_type_id).map((r) => <option key={r.id} value={r.id}>{name(r)}</option>)}
-              </Select>
-              <Select label={`Location ${pi + 1}`} error={(pe?.print_location_id as Err)?.message} disabled={!p.print_size_id} {...register(`${at}.print_location_id`)}>
-                <option value="">{p.print_size_id ? 'Choose where…' : 'Choose a size first'}</option>
-                {pick(tables, 'print_locations', p.print_location_id, (r) => r.print_size_id === p.print_size_id).map((r) => <option key={r.id} value={r.id}>{name(r)}</option>)}
-              </Select>
-              <div className="line-row__end">
-                <button type="button" className="btn btn--icon btn--soft-danger" aria-label={`Remove print ${pi + 1}`} title="Remove" onClick={() => setValue(`items.${index}.prints`, prints.filter((_, j) => j !== pi), { shouldDirty: true })}><X size={16} aria-hidden="true" /></button>
+            <div key={pi} className="print-line" role="group" aria-label={`Print ${pi + 1}`}>
+              <span className="print-line__title" aria-hidden="true">Print {pi + 1}</span>
+              <div className="line-row line-row--print">
+                <Select label="Type" value={src}
+                  onChange={(ev) => { setValue(`${at}.art_source`, ev.target.value as ArtworkSource, { shouldDirty: true }); pick1(''); setAdding(null) }}>
+                  {(Object.keys(ARTWORK_SOURCE_LABEL) as ArtworkSource[]).map((k) => <option key={k} value={k}>{ARTWORK_SOURCE_LABEL[k]}</option>)}
+                </Select>
+                <Select label="Artwork" error={(pe?.design_id as Err)?.message} {...register(`${at}.design_id`)}
+                  onChange={(ev) => { if (ev.target.value === NEW_ARTWORK) { pick1(''); setAdding(pi) } else { void register(`${at}.design_id`).onChange(ev); setAdding(null); pick1(ev.target.value) } }}>
+                  <ArtworkOptions source={src} tables={tables} phone={phone} selected={p.design_id} />
+                </Select>
+                <Select label="Print size" error={(pe?.print_size_id as Err)?.message} disabled={!p.design_id} {...register(`${at}.print_size_id`)}
+                  onChange={(ev) => { void register(`${at}.print_size_id`).onChange(ev); setValue(`${at}.print_location_id`, '') }}>
+                  <option value="">{p.design_id ? 'Choose a size…' : 'Choose an artwork first'}</option>
+                  {pick(tables, 'print_sizes', p.print_size_id, (r) => !!art && r.print_type_id === art.print_type_id).map((r) => <option key={r.id} value={r.id}>{name(r)}</option>)}
+                </Select>
+                <Select label="Location" error={(pe?.print_location_id as Err)?.message} disabled={!p.print_size_id} {...register(`${at}.print_location_id`)}>
+                  <option value="">{p.print_size_id ? 'Choose where…' : 'Choose a size first'}</option>
+                  {pick(tables, 'print_locations', p.print_location_id, (r) => r.print_size_id === p.print_size_id).map((r) => <option key={r.id} value={r.id}>{name(r)}</option>)}
+                </Select>
+                <div className="line-row__end">
+                  <button type="button" className="btn btn--icon btn--soft-danger" aria-label={`Remove print ${pi + 1}`} title="Remove" onClick={() => { setAdding(null); setValue(`items.${index}.prints`, prints.filter((_, j) => j !== pi), { shouldDirty: true }) }}><X size={16} aria-hidden="true" /></button>
+                </div>
               </div>
+              {adding === pi && (src === 'custom'
+                ? <NewCustomArtwork phone={phone} customerName={customerName} tables={tables} onCancel={() => setAdding(null)} onCreated={(id) => { pick1(id); setAdding(null) }} />
+                : <NewArtworkInline source="in_house" customerId={null} printTypes={tables.print_types ?? []} onCancel={() => setAdding(null)} onCreated={(id) => { pick1(id); setAdding(null) }} />)}
             </div>
           )
         })}
@@ -238,34 +306,19 @@ function ItemCard({ index, canRemoveNow, tables, control, register, setValue, er
           if (!rk || (have < 1 && !item?.use_ready_made)) return null
           return <label className="check"><input type="checkbox" {...register(`items.${index}.use_ready_made`)} /> {`Use a ready-made piece (${have} in stock)`}</label>
         })()}
-        <button type="button" className="btn btn--add btn--small" onClick={() => setValue(`items.${index}.prints`, [...prints, { design_id: '', print_size_id: '', print_location_id: '' }], { shouldDirty: true })}><Plus size={14} aria-hidden="true" />Add a print</button>
+        <button type="button" className="btn btn--add btn--small" onClick={() => setValue(`items.${index}.prints`, [...prints, { design_id: '', print_size_id: '', print_location_id: '', art_source: 'in_house' as const }], { shouldDirty: true })}><Plus size={14} aria-hidden="true" />Add a print</button>
       </div>
 
       <div className="packing" role="group" aria-label={`Packing for item ${index + 1}`}>
         <h3 className="item-card__sub">Packing <InfoTip label="About item packing">Tags and bags used with this item. Packing used once for the whole order, such as the courier bag, goes under Extra packing for this order.</InfoTip></h3>
-        {packing.map((p, pi) => (
-          <div key={pi} className="line-row">
-            <Select label={`Packing item ${pi + 1}`} error={(e?.packing?.[pi]?.packing_item_id as Err)?.message} {...register(`items.${index}.packing.${pi}.packing_item_id`)}>
-              <option value="">Choose…</option>
-              {pick(tables, 'packing_items', p.packing_item_id, (r) => r.id === p.packing_item_id || (!used.has(String(r.id)) && r.per_order !== true)).map((r) => <option key={r.id} value={r.id}>{name(r)}</option>)}
-            </Select>
-            <Field label={`Quantity ${pi + 1}`} inputMode="numeric" autoComplete="off" error={(e?.packing?.[pi]?.quantity as Err)?.message} {...register(`items.${index}.packing.${pi}.quantity`)} />
-            <div className="line-row__end">
-              <button type="button" className="btn btn--icon btn--soft-danger" aria-label={`Remove packing ${pi + 1}`} title="Remove" onClick={() => setValue(`items.${index}.packing`, packing.filter((_, j) => j !== pi))}><X size={16} aria-hidden="true" /></button>
-            </div>
-          </div>
-        ))}
-        <button type="button" className="btn btn--add btn--small" onClick={() => setValue(`items.${index}.packing`, [...packing, { packing_item_id: '', quantity: '1' }])}><Plus size={14} aria-hidden="true" />Add packing item</button>
+        {(tables.packing_items ?? []).some((r) => r.per_order !== true && !r.archived_at)
+          ? <PackingPicker rows={tables.packing_items ?? []} perOrder={false} lines={packing} label={`Packing choices for item ${index + 1}`}
+              errorAt={(i) => (e?.packing?.[i]?.quantity as Err)?.message}
+              onChange={(next) => setValue(`items.${index}.packing`, next, { shouldDirty: true, shouldValidate: !!e?.packing })} />
+          : <p className="muted">No packing items are set up yet. An admin can add them under Reference data.</p>}
       </div>
 
-      <h3 className="item-card__sub">Design</h3>
-      <div className="form-grid form-grid--3">
-        <Select label="Custom or in-store design" {...reg('design_source')}>
-          {(Object.keys(DESIGN_SOURCE_LABEL) as (keyof typeof DESIGN_SOURCE_LABEL)[]).map((k) => <option key={k} value={k}>{DESIGN_SOURCE_LABEL[k]}</option>)}
-        </Select>
-        <Field label="Design / product option" autoComplete="off" error={err('design_option')} {...reg('design_option')} />
-        <Field label="Design ID" autoComplete="off" error={err('design_id')} {...reg('design_id')} />
-      </div>
+      {(v.design_option || v.design_id) && <p className="muted">Earlier design notes on this item: {[v.design_option, v.design_id && `ID ${v.design_id}`].filter(Boolean).join(' · ')}</p>}
 
       <div className="price-box" aria-live="polite">
         <h3 className="item-card__sub">Price</h3>
@@ -286,6 +339,7 @@ function ItemCard({ index, canRemoveNow, tables, control, register, setValue, er
       <button type="button" className="btn btn--small btn--soft-danger item-card__remove" onClick={onRemove} disabled={!canRemoveNow}>
         <Trash2 size={14} aria-hidden="true" />{saved ? `Cancel item ${index + 1}` : `Remove item ${index + 1}`}
       </button>
+      </div>
     </fieldset>
   )
 }
@@ -309,7 +363,7 @@ export function OrderForm({ mode, defaults, tables, currency, marginPercent, tod
   const extras = quoteExtras(w.extra_packing ?? [], w.extra_packing_manual ?? '', tables, currency.digits, extrasSaved)
   const quote = quoteOrder(active.map((i) => quoteItem(i, tables, currency.digits)), marginPercent, courier, extras)
   const extraLines = w.extra_packing ?? []
-  const usedExtra = new Set(extraLines.map((p) => p?.packing_item_id))
+  const perOrderAll = pick(tables, 'packing_items', '', (r) => r.per_order === true)
   const hasProblems = Object.keys(errors).length > 0
   /** Reopen a collapsed panel after a submit that found problems inside it. */
   const revealIf = (...keys: (keyof OrderFormValues)[]) => (keys.some((k) => errors[k]) ? submitCount : 0)
@@ -377,7 +431,7 @@ export function OrderForm({ mode, defaults, tables, currency, marginPercent, tod
             {itemsLocked && <p className="notice">Items cannot be changed while the order is Ready or Dispatched. Move it back to In progress first. You can still edit the order details and courier.</p>}
             <fieldset disabled={itemsLocked} className="bare">
               {fields.map((f, i) => (
-                <ItemCard key={f.id} index={i} tables={tables} control={control} register={register} setValue={setValue} errors={errors} currency={currency} stock={stock}
+                <ItemCard key={f.id} index={i} tables={tables} control={control} register={register} setValue={setValue} errors={errors} currency={currency} stock={stock} phone={w.contact_number ?? ''} customerName={w.customer_name ?? ''}
                   canRemoveNow={active.length > 1 || !!items[i]?.cancel}
                   onRemove={() => (items[i]?.id ? setValue(`items.${i}.cancel`, true) : remove(i))} />
               ))}
@@ -393,19 +447,11 @@ export function OrderForm({ mode, defaults, tables, currency, marginPercent, tod
             reveal={revealIf('extra_packing', 'extra_packing_manual', 'extra_packing_reason')}
             aside={<InfoTip label="About extra packing">Packing used once for the whole order, such as the courier bag, however many items there are. Packing that goes with each item (tags, ziplock bags) is on the item. The margin is not added to extra packing.</InfoTip>}>
             <div className="stack">
-            {extraLines.map((p, pi) => (
-              <div key={pi} className="line-row">
-                <Select label={`Extra packing item ${pi + 1}`} error={(errors.extra_packing?.[pi]?.packing_item_id as Err)?.message} {...register(`extra_packing.${pi}.packing_item_id`)}>
-                  <option value="">Choose…</option>
-                  {pick(tables, 'packing_items', p.packing_item_id, (r) => r.id === p.packing_item_id || (!usedExtra.has(String(r.id)) && r.per_order === true)).map((r) => <option key={r.id} value={r.id}>{name(r)}</option>)}
-                </Select>
-                <Field label={`Extra packing quantity ${pi + 1}`} inputMode="numeric" autoComplete="off" error={(errors.extra_packing?.[pi]?.quantity as Err)?.message} {...register(`extra_packing.${pi}.quantity`)} />
-                <div className="line-row__end">
-                  <button type="button" className="btn btn--icon btn--soft-danger" aria-label={`Remove extra packing ${pi + 1}`} title="Remove" onClick={() => setValue('extra_packing', extraLines.filter((_, j) => j !== pi), { shouldDirty: true })}><X size={16} aria-hidden="true" /></button>
-                </div>
-              </div>
-            ))}
-            <button type="button" className="btn btn--add btn--small" onClick={() => setValue('extra_packing', [...extraLines, { packing_item_id: '', quantity: '1' }], { shouldDirty: true })}><Plus size={14} aria-hidden="true" />Add extra packing</button>
+            {perOrderAll.length === 0
+              ? <p className="muted" role="status">No packing item is set up as "once per order" yet, so there is nothing to add here. In Reference data, under Packing items, tick "Once per order" on the courier bag (each size is its own item).</p>
+              : <PackingPicker rows={tables.packing_items ?? []} perOrder lines={extraLines} label="Extra packing choices"
+                  errorAt={(i) => (errors.extra_packing?.[i]?.quantity as Err)?.message}
+                  onChange={(next) => setValue('extra_packing', next, { shouldDirty: true, shouldValidate: !!errors.extra_packing })} />}
             {(extras.part.state === 'missing' || extras.part.state === 'manual') && (
               <div className="manual-price">
                 {extras.part.message && <p className="muted" role="status">{extras.part.message}</p>}

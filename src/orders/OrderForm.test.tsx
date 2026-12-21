@@ -14,6 +14,7 @@ function setup(over: { onSubmit?: (v: OrderFormValues) => Promise<void>; default
     currency={{ code: 'LKR', digits: 2 }} onSubmit={onSubmit} onCancel={() => {}} />)
   return { onSubmit }
 }
+const print = (c: ReturnType<typeof within>, n = 1) => within(c.getByRole('group', { name: `Print ${n}` }))
 const card = (n: number) => screen.getByRole('group', { name: `Item ${n}` })
 const totals = () => screen.getByRole('status', { name: 'Totals' })
 
@@ -38,9 +39,9 @@ async function fillItem(n: number, size = 'z1') {
   await userEvent.selectOptions(c.getByLabelText('Fabric'), 'f1')
   await userEvent.selectOptions(c.getByLabelText('Size'), size)
   await userEvent.click(c.getByRole('button', { name: 'Add a print' }))
-  await userEvent.selectOptions(c.getByLabelText('Artwork 1'), 'd1')
-  await userEvent.selectOptions(c.getByLabelText('Print size 1'), 'ps1')
-  await userEvent.selectOptions(c.getByLabelText('Location 1'), 'pl1')
+  await userEvent.selectOptions(print(c).getByLabelText('Artwork'), 'd1')
+  await userEvent.selectOptions(print(c).getByLabelText('Print size'), 'ps1')
+  await userEvent.selectOptions(print(c).getByLabelText('Location'), 'pl1')
 }
 
 describe('OrderForm', () => {
@@ -79,23 +80,22 @@ describe('OrderForm', () => {
     expect(c.getByLabelText('Size')).toBeDisabled()
     expect(c.getByLabelText('Size')).toHaveValue('')
     await userEvent.click(c.getByRole('button', { name: 'Add a print' }))
-    expect(c.getByLabelText('Print size 1')).toBeDisabled()                     // choose the artwork first
-    await userEvent.selectOptions(c.getByLabelText('Artwork 1'), 'd1')
-    await userEvent.selectOptions(c.getByLabelText('Print size 1'), 'ps1')
-    await userEvent.selectOptions(c.getByLabelText('Location 1'), 'pl1')
-    await userEvent.selectOptions(c.getByLabelText('Print size 1'), 'ps2')      // another size: the place has to be chosen again
-    expect(c.getByLabelText('Location 1')).toHaveValue('')
+    expect(print(c).getByLabelText('Print size')).toBeDisabled()                     // choose the artwork first
+    await userEvent.selectOptions(print(c).getByLabelText('Artwork'), 'd1')
+    await userEvent.selectOptions(print(c).getByLabelText('Print size'), 'ps1')
+    await userEvent.selectOptions(print(c).getByLabelText('Location'), 'pl1')
+    await userEvent.selectOptions(print(c).getByLabelText('Print size'), 'ps2')      // another size: the place has to be chosen again
+    expect(print(c).getByLabelText('Location')).toHaveValue('')
     await userEvent.click(c.getByRole('button', { name: 'Remove print 1' }))    // a plain shirt again
-    expect(c.queryByLabelText('Artwork 1')).not.toBeInTheDocument()
+    expect(c.queryByRole('group', { name: 'Print 1' })).not.toBeInTheDocument()
   })
 
   it('shows the price breakdown and live totals: subtotal, margin, courier, total', async () => {
-    setup()
+    const d = blankOrder('2026-12-12')
+    d.items[0]!.packing = [{ packing_item_id: 'k1', quantity: '2' }]          // a saved line with 2 keeps its quantity box
+    setup({ defaults: d })
     await fillItem(1)
-    await userEvent.click(within(card(1)).getByRole('button', { name: 'Add packing item' }))
-    await userEvent.selectOptions(within(card(1)).getByLabelText('Packing item 1'), 'k1')
-    await userEvent.clear(within(card(1)).getByLabelText('Quantity 1'))
-    await userEvent.type(within(card(1)).getByLabelText('Quantity 1'), '2')
+    expect(within(card(1)).getByLabelText('Quantity of Bag')).toHaveValue('2')
     await fillCourier()
     expect(card(1)).toHaveTextContent('Item priceLKR 2,520.00')          // 2000 + 500 + 2 x 10
     expect(screen.getByText(/Courier charge:/)).toHaveTextContent('LKR 500.00')   // 400 + 1 extra kg x 100
@@ -216,16 +216,14 @@ describe('OrderForm', () => {
     await fillOrder()
     await fillCourier()
     await fillItem(1)
-    await userEvent.type(within(card(1)).getByLabelText('Design ID'), 'D-7')
     await userEvent.click(screen.getByRole('button', { name: 'Create order' }))
     expect(await screen.findByRole('alert')).toHaveTextContent('does not belong')
     expect(screen.getByLabelText('Customer name')).toHaveValue('Test Customer')
-    expect(within(card(1)).getByLabelText('Design ID')).toHaveValue('D-7')
     expect(within(card(1)).getByLabelText('Size')).toHaveValue('z1')
     expect(screen.getByLabelText('Parcel weight (kg)')).toHaveValue('1.5')
     await userEvent.click(screen.getByRole('button', { name: 'Create order' }))
     await waitFor(() => expect(onSubmit).toHaveBeenCalledTimes(2))
-    expect(onSubmit.mock.calls[1]![0]).toMatchObject({ customer_name: 'Test Customer', courier_partner_id: 'cp1', items: [{ variant_id: 'v1', size_id: 'z1', prints: [{ design_id: 'd1', print_size_id: 'ps1', print_location_id: 'pl1' }], design_id: 'D-7' }] })
+    expect(onSubmit.mock.calls[1]![0]).toMatchObject({ customer_name: 'Test Customer', courier_partner_id: 'cp1', items: [{ variant_id: 'v1', size_id: 'z1', prints: [{ design_id: 'd1', print_size_id: 'ps1', print_location_id: 'pl1' }], design_id: '' }] })
   })
 
   it('edit mode: saved items keep their saved prices, are cancelled (undoable) never removed; ordered date is read-only', async () => {
@@ -249,31 +247,49 @@ describe('OrderForm', () => {
     expect((onSubmit.mock.calls[0] as unknown as [OrderFormValues])[0].items.map((i) => [i.id, !!i.cancel])).toEqual([['a', false], ['b', true]])
   })
 
-  it('extra packing panel: add lines, see the price, margin does not; unpriced items ask for a manual price and reason', async () => {
+  it('extra packing panel: tick items, see the price, margin does not; unpriced items ask for a manual price and reason', async () => {
     setup()
     await fillItem(1)
     await fillCourier()
-    expect(screen.queryByLabelText(/Extra packing item 1/)).not.toBeInTheDocument()
-    await userEvent.click(screen.getByRole('button', { name: 'Add extra packing' }))
-    await userEvent.selectOptions(screen.getByLabelText('Extra packing item 1'), 'k3')
-    await userEvent.clear(screen.getByLabelText('Extra packing quantity 1')); await userEvent.type(screen.getByLabelText('Extra packing quantity 1'), '3')
-    expect(screen.getByText(/Extra packing:/)).toHaveTextContent('LKR 30.00')
-    expect(totals()).toHaveTextContent('Extra packingLKR 30.00')
+    const extra = () => within(screen.getByRole('group', { name: 'Extra packing choices' }))
+    expect(extra().getByRole('checkbox', { name: 'Courier bag' })).not.toBeChecked()
+    await userEvent.click(extra().getByRole('checkbox', { name: 'Courier bag' }))
+    expect(screen.getByText(/Extra packing:/)).toHaveTextContent('LKR 10.00')
+    expect(totals()).toHaveTextContent('Extra packingLKR 10.00')
     expect(totals()).toHaveTextContent('Margin (30%)LKR 750.00')          // 30% of the item prices only (2500.00)
-    await userEvent.selectOptions(screen.getByLabelText('Extra packing item 1'), 'k4')   // no price set
+    await userEvent.click(extra().getByRole('checkbox', { name: 'Courier bag' }))
+    await userEvent.click(extra().getByRole('checkbox', { name: 'Label' }))   // no price set
     expect(screen.getByText(/No unit price is set/)).toBeInTheDocument()
     await userEvent.type(screen.getByLabelText(/Manual extra packing price/), '250')
     expect(screen.getByLabelText('Reason for the manual extra packing price')).toBeInTheDocument()
-    await userEvent.click(screen.getByRole('button', { name: 'Remove extra packing 1' }))
-    expect(screen.queryByLabelText(/Extra packing item 1/)).not.toBeInTheDocument()
+    await userEvent.click(extra().getByRole('checkbox', { name: 'Label' }))
+    expect(screen.queryByLabelText(/Manual extra packing price/)).not.toBeInTheDocument()
   })
 
   it('packing scope: items offer only per-item packing, the order panel only per-order packing', async () => {
     setup()
-    await userEvent.click(within(card(1)).getByRole('button', { name: 'Add packing item' }))
-    expect(within(within(card(1)).getByLabelText('Packing item 1')).getAllByRole('option').map((o) => o.textContent)).toEqual(['Choose…', 'Bag', 'Tag'])
-    await userEvent.click(screen.getByRole('button', { name: 'Add extra packing' }))
-    expect(within(screen.getByLabelText('Extra packing item 1')).getAllByRole('option').map((o) => o.textContent)).toEqual(['Choose…', 'Courier bag', 'Label'])
+    const names = (g: HTMLElement) => within(g).getAllByRole('checkbox').map((c) => c.parentElement!.textContent!.trim())
+    expect(names(within(card(1)).getByRole('group', { name: 'Packing choices for item 1' }))).toEqual(['Bag', 'Tag'])
+    expect(names(screen.getByRole('group', { name: 'Extra packing choices' }))).toEqual(['Courier bag', 'Label'])
+  })
+
+  it('sizes of one packing item are radio buttons behind a tick box; only one size can be on an item', async () => {
+    const sized = { ...tables, packing_items: [...tables.packing_items!,
+      { id: 'k5', name: 'Zip bag · 10 x 14', group_name: 'Zip bag', variant: '10 x 14', unit_price_minor: 100, per_order: false, add_by_default: true, sort_order: 1, archived_at: null } as never,
+      { id: 'k6', name: 'Zip bag · 12 x 16', group_name: 'Zip bag', variant: '12 x 16', unit_price_minor: 100, per_order: false, add_by_default: true, sort_order: 2, archived_at: null } as never] }
+    const d = blankOrder('2026-12-12', sized)
+    expect(d.items[0]!.packing.filter((l) => ['k5', 'k6'].includes(l.packing_item_id))).toEqual([{ packing_item_id: 'k5', quantity: '1' }])   // the first ticked size
+    render(<OrderForm mode="create" defaults={d} tables={sized} marginPercent={30} today="2026-12-12" currency={{ code: 'LKR', digits: 2 }} onSubmit={async () => {}} onCancel={() => {}} />)
+    const g = within(within(card(1)).getByRole('group', { name: 'Zip bag' }))
+    expect(g.getByRole('checkbox', { name: 'Zip bag' })).toBeChecked()
+    expect(g.getByRole('radio', { name: '10 x 14' })).toBeChecked()
+    await userEvent.click(g.getByRole('radio', { name: '12 x 16' }))
+    expect(g.getByRole('radio', { name: '12 x 16' })).toBeChecked()
+    expect(g.getByRole('radio', { name: '10 x 14' })).not.toBeChecked()
+    await userEvent.click(g.getByRole('checkbox', { name: 'Zip bag' }))          // not wanted on this item: sizes are switched off
+    expect(g.getByRole('radio', { name: '12 x 16' })).toBeDisabled()
+    await userEvent.click(g.getByRole('checkbox', { name: 'Zip bag' }))          // ticking again brings back the size last chosen
+    expect(g.getByRole('radio', { name: '12 x 16' })).toBeChecked()
   })
 
   it('default packing is pre-filled: per-order defaults once on the order, per-item defaults on every new item', async () => {
@@ -283,16 +299,40 @@ describe('OrderForm', () => {
     expect(d.items[0]!.packing).toEqual([{ packing_item_id: 'k1', quantity: '1' }])
     render(<OrderForm mode="create" defaults={d} tables={withDefault} marginPercent={30} today="2026-12-12" currency={{ code: 'LKR', digits: 2 }} onSubmit={async () => {}} onCancel={() => {}} />)
     await userEvent.click(screen.getByRole('button', { name: 'Add another item' }))
-    expect(within(card(2)).getByLabelText('Packing item 1')).toHaveValue('k1')
-    expect(screen.getAllByLabelText(/^Extra packing item/)).toHaveLength(1)          // still one courier bag with two items
+    expect(within(card(2)).getByRole('checkbox', { name: 'Bag' })).toBeChecked()
+    expect(within(screen.getByRole('group', { name: 'Extra packing choices' })).getByRole('checkbox', { name: 'Courier bag' })).toBeChecked()   // one courier bag with two items
     expect(blankOrder('2026-12-12').extra_packing).toEqual([])                        // nothing without reference data
+  })
+
+  it('each print line picks from in-house or custom artworks, and has an add-new option; the old design boxes are gone', async () => {
+    const withCustom = { ...tables, designs: [...tables.designs!, { id: 'd2', name: 'Customer Logo', print_type_id: 'pt1', source: 'custom', customer_id: null, archived_at: null } as never] }
+    render(<OrderForm mode="create" defaults={blankOrder('2026-12-12')} tables={withCustom} marginPercent={30} today="2026-12-12" currency={{ code: 'LKR', digits: 2 }} onSubmit={async () => {}} onCancel={() => {}} />)
+    await userEvent.click(within(card(1)).getByRole('button', { name: 'Add a print' }))
+    expect(within(card(1)).queryByLabelText('Design ID')).not.toBeInTheDocument()
+    expect(print(within(card(1))).getByLabelText('Type')).toHaveValue('in_house')
+    const art = print(within(card(1))).getByLabelText('Artwork')
+    expect(within(art).getByRole('option', { name: 'Artwork One' })).toBeInTheDocument()
+    expect(within(art).queryByRole('option', { name: 'Customer Logo' })).not.toBeInTheDocument()
+    expect(within(art).getByRole('option', { name: /Add a new in-house artwork/ })).toBeInTheDocument()
+  })
+
+  it('an item can be collapsed to a one-line summary and opened again', async () => {
+    setup()
+    await fillItem(1)
+    const c = within(card(1))
+    expect(c.getByLabelText('Category')).toBeVisible()
+    await userEvent.click(c.getByRole('button', { name: 'Item 1' }))
+    expect(c.getByLabelText('Category')).not.toBeVisible()
+    expect(card(1)).toHaveTextContent('Type One · M · Sand')
+    await userEvent.click(c.getByRole('button', { name: 'Item 1' }))
+    expect(c.getByLabelText('Category')).toBeVisible()
   })
 
   it('warns when something is not in stock while choosing, without blocking', async () => {
     const stock = new Map([[stockKey({ ...blankKey('blank'), variant_id: 'v1', color_id: 'c1', gsm_id: 'g1', fabric_id: 'f1', size_id: 'z1' }), 0], ['transfer:d1:ps1', 5]])
     render(<OrderForm mode="create" defaults={blankOrder('2026-12-12')} tables={tables} marginPercent={30} today="2026-12-12" currency={{ code: 'LKR', digits: 2 }} stock={stock} onSubmit={async () => {}} onCancel={() => {}} />)
     await fillItem(1)
-    expect(screen.getByText(/Not enough in stock for: the blank shirt \(need 1, 0 available\)/)).toBeInTheDocument()
+    expect(screen.getByText(/Not enough in stock for/)).toBeInTheDocument()
     expect(screen.getByText(/You can still save the order/)).toBeInTheDocument()
     expect(screen.queryByText(/Artwork One prints/)).not.toBeInTheDocument()       // 5 prints are in stock
   })

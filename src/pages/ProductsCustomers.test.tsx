@@ -32,7 +32,7 @@ beforeEach(() => {
   db.data = {
     customer_aliases: [{ phone_key: '722222222', phone: '0722222222', label: 'WhatsApp', kind: 'added', customer_id: 'c1' }, { phone_key: '773333333', phone: '0773333333', label: null, kind: 'merged', customer_id: 'c1' }],
     customers: [{ id: 'c1', display_id: 'CUS-000001', name: 'Test Buyer', phone: '0771234567', email: null, address: '1 Test Road', notes: null, archived_at: null, created_at: '2026-12-01' }],
-    designs: [{ id: 'd1', code: 'DES-0001', name: 'Sample Design', description: null, print_type_id: 'pt1', archived_at: null }],
+    designs: [{ id: 'd1', code: 'DES-0001', name: 'Sample Design', description: null, print_type_id: 'pt1', source: 'in_house', customer_id: null, archived_at: null }],
     product_images: [{ id: 'i1', design_id: 'd1', storage_path: 'design/d1/f1.png', mime_type: 'image/png', size_bytes: 10, kind: 'front', alt_text: null, sort_order: 0, is_cover: true }],
     products: [{ id: 'pr1', name: 'T-shirt' }], product_variants: [{ id: 'v1', product_id: 'pr1', name: 'Type X', archived_at: null }],
     colors: [{ id: 'c1', name: 'Sand', archived_at: null }], sizes: [{ id: 'z1', variant_id: 'v1', label: 'M', archived_at: null }],
@@ -194,6 +194,19 @@ describe('ProductsPage (artworks)', () => {
     await userEvent.selectOptions(screen.getByLabelText('How it is printed'), 'pt1')
     await userEvent.click(screen.getByRole('button', { name: 'Save artwork' }))
     await waitFor(() => expect(db.inserts[0]).toMatchObject({ table: 'designs', values: { name: 'Another', print_type_id: 'pt1' } }))
+  })
+  it('keeps in-house and custom artworks apart in tabs, with a badge on each card', async () => {
+    db.data.designs = [...(db.data.designs ?? []), { id: 'd9', code: 'DES-0009', name: 'Customer Logo', description: null, print_type_id: 'pt1', source: 'custom', customer_id: null, archived_at: null }]
+    renderWithAuth(<ProductsPage />, staff())
+    expect(await screen.findByRole('heading', { name: /Sample Design/, level: 2 })).toBeInTheDocument()
+    expect(screen.getByRole('button', { name: 'All (2)' })).toHaveAttribute('aria-pressed', 'true')       // opens on All: both kinds, each with its badge
+    expect(screen.getByRole('heading', { name: /Customer Logo/, level: 2 })).toBeInTheDocument()
+    await userEvent.click(screen.getByRole('button', { name: 'In-house (1)' }))
+    expect(screen.queryByRole('heading', { name: /Customer Logo/ })).not.toBeInTheDocument()
+    await userEvent.click(screen.getByRole('button', { name: 'Custom (1)' }))
+    expect(await screen.findByRole('heading', { name: /Customer Logo/, level: 2 })).toBeInTheDocument()
+    expect(screen.queryByRole('heading', { name: /Sample Design/ })).not.toBeInTheDocument()
+    expect(screen.getByText('Not linked to a customer')).toBeInTheDocument()
   })
   it('rejects a disguised file with a plain message and uploads nothing', async () => {
     renderWithAuth(<ProductsPage />, staff())

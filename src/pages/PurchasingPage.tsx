@@ -8,7 +8,7 @@ import { Paged } from '../components/usePaged'
 import { formatMinor } from '../lib/money'
 import { todayIn, useShopSettings } from '../orders/api'
 import { parseMoney } from '../orders/totals'
-import { useCatalog } from '../products/api'
+import { useCatalog, type Design } from '../products/api'
 import { usePurchasing, usePurchasingWrite, type LineInput, type PurchaseLine, type PurchaseOrder } from '../purchasing/api'
 import { PaymentsPanel } from '../purchasing/PaymentsPanel'
 import { ItemShapePicker } from '../purchasing/ItemShapePicker'
@@ -18,7 +18,7 @@ import { useReference, type RefData, type Row } from '../reference/api'
 type View = { kind: 'list' } | { kind: 'new' } | { kind: 'edit' | 'detail'; id: string }
 const STATUSES = ['all', 'draft', 'ordered', 'partly_received', 'received', 'cancelled'] as const
 
-interface Ctx { data: RefData; designs: { id: string; name: string; archived_at: string | null; code: string; description: string | null; print_type_id: string | null }[]; items: Row[]; money: (n: number) => string; digits: number }
+interface Ctx { data: RefData; designs: Design[]; items: Row[]; money: (n: number) => string; digits: number }
 const supplierName = (c: Ctx, id: string) => String(c.data.tables.suppliers?.find((s) => s.id === id)?.name ?? '—')
 
 function Err({ msg }: { msg: string | null }) { return msg ? <p role="alert" className="field-error">{msg}</p> : null }

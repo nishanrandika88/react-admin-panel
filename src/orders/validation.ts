@@ -13,7 +13,7 @@ export function isValidPhone(raw: string): boolean {
 export interface ContactLine { phone: string; label: string }
 export const MAX_EXTRA_CONTACTS = 4
 export interface PackingLine { packing_item_id: string; quantity: string }
-export interface PrintLine { design_id: string; print_size_id: string; print_location_id: string }
+export interface PrintLine { design_id: string; print_size_id: string; print_location_id: string; /** which artwork list this line picks from; worked out from the chosen artwork when absent */ art_source?: 'in_house' | 'custom' }
 export interface ItemSnapshot { key: string; tshirt: number; print: number; packaging: number }
 export interface ItemFormValues {
   id?: string
@@ -95,7 +95,7 @@ export function makeOrderSchema(ctx: SchemaContext) {
   const item = z.object({
     id: s.optional(), cancel: z.boolean().optional(), snapshot: z.any().optional(),
     category_id: s, product_id: s, variant_id: s, color_id: s, gsm_id: s, fabric_id: s, importer_id: s, size_id: s,
-    prints: z.array(z.object({ design_id: s, print_size_id: s, print_location_id: s })),
+    prints: z.array(z.object({ design_id: s, print_size_id: s, print_location_id: s, art_source: z.enum(['in_house', 'custom']).optional() })),
     packing: z.array(z.object({ packing_item_id: s, quantity: s })),
     tshirt_manual: s, print_manual: s, packaging_manual: s, manual_reason: s.max(300, 'Use 300 characters or fewer.'),
     design_source: z.enum(['custom', 'in_store']),
@@ -221,7 +221,7 @@ export function toSavePayload(v: OrderFormValues, minorDigits: number, tables: T
       packing: i.packing.filter((p) => p.packing_item_id).map((p) => ({ packing_item_id: p.packing_item_id, quantity: Number(p.quantity) })),
       tshirt_manual_minor: manual(q.tshirt.state, i.tshirt_manual), print_manual_minor: manual(q.print.state, i.print_manual),
       packaging_manual_minor: manual(q.packaging.state, i.packaging_manual), manual_reason: usesManual ? i.manual_reason.trim() || null : null,
-      design_source: i.design_source, design_option: i.design_option.trim() || null, design_id: i.design_id.trim() || null,
+      design_source: i.prints.length === 0 ? i.design_source : i.prints.some((p) => tables.designs?.find((d) => d.id === p.design_id)?.source === 'custom') ? 'custom' : 'in_store', design_option: i.design_option.trim() || null, design_id: i.design_id.trim() || null,
     }
   })
   return { order, items }

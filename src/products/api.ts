@@ -11,13 +11,16 @@ export const AUDIENCES = ['unisex', 'men', 'women', 'kids'] as const
 export type Audience = (typeof AUDIENCES)[number]
 export const AUDIENCE_LABEL: Record<Audience, string> = { unisex: 'Unisex', men: 'Men', women: 'Women', kids: 'Kids' }
 
-export interface Design { id: string; code: string; name: string; description: string | null; print_type_id: string | null; archived_at: string | null }
+export type ArtworkSource = 'in_house' | 'custom'
+export const ARTWORK_SOURCE_LABEL: Record<ArtworkSource, string> = { in_house: 'In-house', custom: 'Custom' }
+export interface Design { id: string; code: string; name: string; description: string | null; print_type_id: string | null; source: ArtworkSource; customer_id: string | null; archived_at: string | null }
 export interface Catalog { designs: Design[]; images: ProductImage[] }
 
 export class CatalogError extends Error {}
 export function explainCatalogError(e: { code?: string; message?: string; hint?: string | null }): string {
   if (e.hint === 'user' && e.message) return e.message
   if (e.code === '23505') return 'That already exists. Deactivated entries count too: reactivate it instead.'
+  if (e.code === '42703' || e.code === 'PGRST204') return 'The database has not had the artwork-type update yet. Ask whoever manages the database to apply the latest migration.'
   if (e.code === '42501') return 'Only an administrator can change products.'
   if (e.code === '23503') return 'That choice does not exist or does not belong together.'
   if (e.code === '23514') return 'One of the values is not allowed. Check the form and try again.'
@@ -29,10 +32,15 @@ export const useCatalog = () => useQuery({
   queryKey: CATALOG_KEY,
   queryFn: async (): Promise<Catalog> => {
     const db = getSupabase()
-    const [d, i] = await Promise.all([
-      db.from('designs').select('id,code,name,description,print_type_id,archived_at').order('created_at'),
+    const withSource = () => db.from('designs').select('id,code,name,description,print_type_id,source,customer_id,archived_at').order('created_at')
+    const [d0, i] = await Promise.all([
+      withSource(),
       db.from('product_images').select('id,design_id,storage_path,mime_type,size_bytes,kind,alt_text,sort_order,is_cover').is('archived_at', null).order('sort_order'),
     ])
+    // Until the artwork-type database update is applied, load the artworks without it (all treated as in-house) instead of failing.
+    const d = d0.error
+      ? await db.from('designs').select('id,code,name,description,print_type_id,archived_at').order('created_at').then((r) => ({ ...r, data: (r.data as Omit<Design, 'source' | 'customer_id'>[] | null)?.map((x) => ({ ...x, source: 'in_house' as const, customer_id: null })) ?? null }))
+      : d0
     if (d.error || i.error) throw new Error('Could not load artworks. Check your connection and try again.')
     return { designs: d.data as Design[], images: i.data as ProductImage[] }
   },
@@ -54,6 +62,34 @@ export function useCatalogWrite() {
       const { data, error } = await t.update(op.values).eq('id', op.id).select('id')
       if (error) fail(error)
       if (!data?.length) fail({ code: '42501' })
+    },
+    onSuccess: () => qc.invalidateQueries({ queryKey: CATALOG_KEY }),
+  })
+}
+
+/** Names of the customers that custom artworks belong to. */
+export const useCustomerNames = (ids: string[]) => {
+  const key = [...new Set(ids)].sort()
+  return useQuery({
+    queryKey: ['artwork-customers', key], enabled: key.length > 0, staleTime: 60_000,
+    queryFn: async (): Promise<Record<string, string>> => {
+      const { data, error } = await getSupabase().from('customers').select('id,name,display_id').in('id', key)
+      if (error) return {}
+      return Object.fromEntries(((data ?? []) as { id: string; name: string; display_id: string }[]).map((c) => [c.id, `${c.name} (${c.display_id})`]))
+    },
+  })
+}
+
+/** Adds one artwork and returns its id (so a picture can be attached straight away). */
+export function useCreateArtwork() {
+  const qc = useQueryClient()
+  return useMutation({
+    mutationFn: async (v: { name: string; print_type_id: string; source: ArtworkSource; customer_id: string | null; description?: string | null }): Promise<string> => {
+      const { data, error } = await getSupabase().from('designs')
+        .insert({ name: v.name.trim(), print_type_id: v.print_type_id, source: v.source, customer_id: v.source === 'custom' ? v.customer_id : null, description: v.description?.trim() || null })
+        .select('id').single()
+      if (error) fail(error)
+      return (data as { id: string }).id
     },
     onSuccess: () => qc.invalidateQueries({ queryKey: CATALOG_KEY }),
   })
