@@ -1,4 +1,4 @@
-import { Plus } from 'lucide-react'
+import { Plus, Pencil, ShoppingBag, Merge, UserX, UserCheck } from 'lucide-react'
 import { useState, type FormEvent } from 'react'
 import { Link } from 'react-router-dom'
 import { useAuth } from '../auth/AuthContext'
@@ -203,13 +203,13 @@ export function CustomersPage() {
                       <td data-label="Address">{c.address || '—'}</td>
                       <td>
                         <span className="row-actions">
-                          <button type="button" className="btn btn--small" onClick={() => setEditing(c)}>Edit <span className="sr-only">{c.name}</span></button>
-                          <Link className="btn btn--small" to={`/orders?q=${encodeURIComponent(c.phone)}`}>Orders <span className="sr-only">of {c.name}</span></Link>
-                          {isAdmin && !c.archived_at && <button type="button" className="btn btn--small" onClick={() => setMerging({ source: c, target: null })}>Merge <span className="sr-only">{c.name} into another customer</span></button>}
+                          <button type="button" className="btn btn--small" onClick={() => setEditing(c)}><Pencil size={14} aria-hidden="true" />Edit <span className="sr-only">{c.name}</span></button>
+                          <Link className="btn btn--small btn--soft-info" to={`/orders?q=${encodeURIComponent(c.phone)}`}><ShoppingBag size={14} aria-hidden="true" />Orders <span className="sr-only">of {c.name}</span></Link>
+                          {isAdmin && !c.archived_at && <button type="button" className="btn btn--small btn--soft-warn" onClick={() => setMerging({ source: c, target: null })}><Merge size={14} aria-hidden="true" />Merge <span className="sr-only">{c.name} into another customer</span></button>}
                           {isAdmin && !c.merged_into_id && (
-                            <button type="button" className="btn btn--small" disabled={toggle.isPending}
+                            <button type="button" className={`btn btn--small ${c.archived_at ? 'btn--soft-success' : 'btn--soft-danger'}`} disabled={toggle.isPending}
                               onClick={() => { setActionError(null); toggle.mutate({ id: c.id, active: !!c.archived_at }, { onError: (e) => setActionError((e as Error).message) }) }}>
-                              {c.archived_at ? 'Reactivate' : 'Deactivate'} <span className="sr-only">{c.name}</span>
+                              {c.archived_at ? <UserCheck size={14} aria-hidden="true" /> : <UserX size={14} aria-hidden="true" />}{c.archived_at ? 'Reactivate' : 'Deactivate'} <span className="sr-only">{c.name}</span>
                             </button>)}
                         </span>
                       </td>
