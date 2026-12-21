@@ -4,6 +4,7 @@ import { useIsAdmin } from '../catalog/api'
 import { EmptyState, ErrorState, LoadingState } from '../components/StateViews'
 import { InfoTip } from '../components/InfoTip'
 import { TableCard } from '../components/TableCard'
+import { Paged } from '../components/usePaged'
 import { formatMinor } from '../lib/money'
 import { todayIn, useShopSettings } from '../orders/api'
 import { parseMoney } from '../orders/totals'
@@ -244,10 +245,11 @@ export function PurchasingPage() {
         <section className="stack" aria-label="Purchase orders">
           <nav aria-label="Status"><ul className="tabs">{STATUSES.map((x) => <li key={x}><button type="button" className="btn" aria-pressed={filter === x} onClick={() => setFilter(x)}>{x === 'all' ? 'All' : PO_STATUS_LABEL[x]}</button></li>)}</ul></nav>
           {orders.length === 0 ? <EmptyState title="No purchase orders">{isAdmin ? 'Create one when you order stock from a supplier.' : 'Nothing here yet.'}</EmptyState> : (
-            <TableCard>
+            <Paged rows={orders}>{(page, footer) => (
+            <TableCard footer={footer}>
               <table>
                 <thead><tr><th>PO</th><th>Supplier</th><th>Status</th><th>Expected</th><th>Total</th><th /></tr></thead>
-                <tbody>{orders.map((o) => (
+                <tbody>{page.map((o) => (
                   <tr key={o.id}>
                     <td data-label="PO">{o.display_id}</td><td data-label="Supplier">{supplierName(ctx, o.supplier_id)}</td>
                     <td data-label="Status">{PO_STATUS_LABEL[o.status] ?? o.status}</td><td data-label="Expected">{o.expected_on ?? '—'}</td>
@@ -255,7 +257,7 @@ export function PurchasingPage() {
                     <td><button type="button" className="btn" onClick={() => setView({ kind: 'detail', id: o.id })} aria-label={`Open ${o.display_id}`}>Open</button></td>
                   </tr>))}</tbody>
               </table>
-            </TableCard>
+            </TableCard>)}</Paged>
           )}
         </section>
       )}

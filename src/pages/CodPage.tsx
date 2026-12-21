@@ -5,6 +5,7 @@ import { useRecordRemittance, useCod, type CodOrder } from '../cod/api'
 import { EmptyState, ErrorState, LoadingState } from '../components/StateViews'
 import { InfoTip } from '../components/InfoTip'
 import { TableCard } from '../components/TableCard'
+import { Paged } from '../components/usePaged'
 import { formatMinor } from '../lib/money'
 import { todayIn, useShopSettings } from '../orders/api'
 import { parseMoney } from '../orders/totals'
@@ -70,10 +71,11 @@ export function CodPage() {
         <section className="stack" aria-label="Courier owes you">
           <p><strong>Courier owes you: {money(waiting.reduce((s, o) => s + o.order_total_minor, 0))}</strong> across {waiting.length} order{waiting.length === 1 ? '' : 's'}.</p>
           {waiting.length === 0 ? <EmptyState title="Nothing waiting">Orders appear here once their COD cash is marked collected.</EmptyState> : (
-            <TableCard><table>
-              <thead><tr><th><span className="sr-only">Select</span></th><th>Order</th><th>Customer</th><th>Delivery</th><th className="num">Total</th></tr></thead>
-              <tbody>{waiting.map((o) => orderRow(o, true))}</tbody>
-            </table></TableCard>
+            <Paged rows={waiting}>{(page, footer) => (
+              <TableCard footer={footer}><table>
+                <thead><tr><th><span className="sr-only">Select</span></th><th>Order</th><th>Customer</th><th>Delivery</th><th className="num">Total</th></tr></thead>
+                <tbody>{page.map((o) => orderRow(o, true))}</tbody>
+              </table></TableCard>)}</Paged>
           )}
           {isAdmin && waiting.length > 0 && (
             <form className="card stack" onSubmit={submit} noValidate aria-label="Record courier payment">
@@ -96,24 +98,26 @@ export function CodPage() {
 
       {tab === 'expected' && (
         expected.length === 0 ? <EmptyState title="Nothing outstanding">Every COD order has been collected.</EmptyState> : (
-          <TableCard><table>
-            <thead><tr><th>Order</th><th>Customer</th><th>Delivery</th><th className="num">Total</th></tr></thead>
-            <tbody>{expected.map((o) => orderRow(o, false))}</tbody>
-          </table></TableCard>
+          <Paged rows={expected}>{(page, footer) => (
+            <TableCard footer={footer}><table>
+              <thead><tr><th>Order</th><th>Customer</th><th>Delivery</th><th className="num">Total</th></tr></thead>
+              <tbody>{page.map((o) => orderRow(o, false))}</tbody>
+            </table></TableCard>)}</Paged>
         )
       )}
 
       {tab === 'history' && (
         cod.data.remittances.length === 0 ? <EmptyState title="No payments recorded yet" /> : (
-          <TableCard><table>
+          <Paged rows={cod.data.remittances}>{(page, footer) => (
+          <TableCard footer={footer}><table>
             <thead><tr><th>No.</th><th>Received</th><th>Reference</th><th className="num">Expected</th><th className="num">Received</th><th className="num">Difference</th><th>Note</th></tr></thead>
-            <tbody>{cod.data.remittances.map((r) => (
+            <tbody>{page.map((r) => (
               <tr key={r.id}>
                 <td data-label="No.">{r.display_id}</td><td data-label="Received">{r.received_on}</td><td data-label="Reference">{r.reference}</td>
                 <td data-label="Expected" className="num">{money(r.expected_minor, r.currency_code)}</td><td data-label="Received" className="num">{money(r.received_minor, r.currency_code)}</td>
                 <td data-label="Difference" className="num">{money(r.variance_minor, r.currency_code)}</td><td data-label="Note">{r.note ?? '—'}</td>
               </tr>))}</tbody>
-          </table></TableCard>
+          </table></TableCard>)}</Paged>
         )
       )}
     </>

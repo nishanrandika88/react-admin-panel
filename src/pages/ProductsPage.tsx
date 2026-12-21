@@ -4,6 +4,7 @@ import { useAuth } from '../auth/AuthContext'
 import { Field } from '../components/Field'
 import { InfoTip } from '../components/InfoTip'
 import { EmptyState, ErrorState, LoadingState } from '../components/StateViews'
+import { Paged } from '../components/usePaged'
 import { useAvailability, useCatalog, useCatalogWrite, useSignedUrls, type Availability, type Design } from '../products/api'
 import { ImageGallery } from '../products/ImageGallery'
 import { imagesFor } from '../products/images'
@@ -113,7 +114,9 @@ export function ProductsPage() {
             </div>
             {designs.length === 0
               ? <EmptyState title={q ? 'No artworks match that search' : 'No artworks yet'}>{q ? 'Try a different name.' : isAdmin ? 'Start with New artwork. The picture is optional and can be added later.' : 'An administrator adds artworks. You can add a picture once they exist.'}</EmptyState>
-              : <div className={`artwork-grid${view === 'list' ? ' artwork-grid--list' : ''}`}>{designs.map((d) => <DesignCard key={d.id} design={d} cat={cat.data} printTypes={printTypes} printSizes={printSizes} stock={avail.data ?? []} isAdmin={isAdmin} />)}</div>}
+              : <Paged rows={designs} size={24}>{(page, footer) => (<>
+                <div className={`artwork-grid${view === 'list' ? ' artwork-grid--list' : ''}`}>{page.map((d) => <DesignCard key={d.id} design={d} cat={cat.data} printTypes={printTypes} printSizes={printSizes} stock={avail.data ?? []} isAdmin={isAdmin} />)}</div>
+                {footer}</>)}</Paged>}
           </div>
         )}
     </>

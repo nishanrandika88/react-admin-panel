@@ -2,6 +2,7 @@ import { useMemo, useState } from 'react'
 import { EmptyState, ErrorState, LoadingState } from '../components/StateViews'
 import { InfoTip } from '../components/InfoTip'
 import { TableCard } from '../components/TableCard'
+import { Paged } from '../components/usePaged'
 import { useAvailability, useCatalog, type Availability } from '../products/api'
 import type { Row } from '../reference/api'
 import { describeKey, type StockKey } from './stock'
@@ -44,11 +45,12 @@ export function AvailabilityPanel({ tables }: { tables: Record<string, Row[]> })
       {q.isPending ? <LoadingState label="Loading availability…" /> : q.isError ? <ErrorState message={(q.error as Error).message} onRetry={() => void q.refetch()} />
         : rows.length === 0 ? <EmptyState title={shortOnly ? 'Nothing is short' : 'No stock lines yet'}>{shortOnly ? 'Every reserved item is covered by stock.' : 'Lines appear when you receive stock or take an order for a product.'}</EmptyState>
         : (
-          <TableCard subtitle={`${rows.length} ${rows.length === 1 ? 'line' : 'lines'}`}>
+          <Paged rows={rows}>{(page, footer) => (
+          <TableCard subtitle={`${rows.length} ${rows.length === 1 ? 'line' : 'lines'}`} footer={footer}>
             <table className="cards-on-phone">
               <caption className="sr-only">Availability by stock line</caption>
               <thead><tr><th scope="col">Item</th><th scope="col" className="num">On hand</th><th scope="col" className="num">Reserved</th><th scope="col" className="num">Available</th><th scope="col" className="num">Inbound</th><th scope="col" className="num">On hold</th></tr></thead>
-              <tbody>{rows.map(({ a, label }) => (
+              <tbody>{page.map(({ a, label }) => (
                 <tr key={a.stock_key}>
                   <th scope="row" data-label="Item">{label}</th>
                   <td data-label="On hand" className="num">{a.on_hand}</td><td data-label="Reserved" className="num">{a.reserved}</td>
@@ -56,7 +58,7 @@ export function AvailabilityPanel({ tables }: { tables: Record<string, Row[]> })
                   <td data-label="Inbound" className="num">{a.inbound}</td><td data-label="On hold" className="num">{a.on_hold}</td>
                 </tr>))}</tbody>
             </table>
-          </TableCard>
+          </TableCard>)}</Paged>
         )}
     </section>
   )

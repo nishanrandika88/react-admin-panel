@@ -14,6 +14,7 @@ import { useReference, type RefData, type Row } from '../reference/api'
 import { InfoTip } from '../components/InfoTip'
 import { PackagePlus, SlidersHorizontal } from 'lucide-react'
 import { TableCard } from '../components/TableCard'
+import { Paged } from '../components/usePaged'
 
 type Tab = 'levels' | 'availability' | 'receive' | 'adjust' | 'history'
 const TAB_LABEL: Record<Tab, string> = { levels: 'Stock levels', availability: 'Availability', receive: 'Receive stock', adjust: 'Adjust stock', history: 'History' }
@@ -201,11 +202,12 @@ export function InventoryPage() {
           </ul></nav>
           {showTransfers && (
             transferRows.length === 0 ? <EmptyState title="No prints in stock yet">Prints are counted per artwork and print size. Add them with Receive stock (Stock type: Prints) or receive them on a purchase order.</EmptyState> : (
-              <TableCard subtitle={`${transferRows.length} ${transferRows.length === 1 ? 'line' : 'lines'}`}>
+              <Paged rows={transferRows}>{(page, footer) => (
+              <TableCard subtitle={`${transferRows.length} ${transferRows.length === 1 ? 'line' : 'lines'}`} footer={footer}>
                 <table className="cards-on-phone">
                   <caption className="sr-only">Prints by artwork and size</caption>
                   <thead><tr><th scope="col">Item</th><th scope="col" className="num">On hand</th><th scope="col" className="num">Reserved</th><th scope="col" className="num">Available</th></tr></thead>
-                  <tbody>{transferRows.map((x) => (
+                  <tbody>{page.map((x) => (
                     <tr key={x.key}>
                       <th scope="row" data-label="Item">{x.label}</th>
                       <td data-label="On hand" className="num"><strong>{x.onHand}</strong></td>
@@ -213,17 +215,18 @@ export function InventoryPage() {
                       <td data-label="Available" className="num">{x.onHand - x.reserved} {x.onHand - x.reserved < 0 && <span className="badge badge--danger">Short</span>}</td>
                     </tr>))}</tbody>
                 </table>
-              </TableCard>
+              </TableCard>)}</Paged>
             )
           )}
           {!showTransfers && lowOnly && <p className="notice" role="status">Showing only lines that are short or at/below their alert. <button type="button" className="btn btn--small" onClick={showAll}>Show all lines</button></p>}
           {showTransfers ? null : lowOnly && rows.length === 0 ? <EmptyState title={`No low ${KIND_LABEL[kind].toLowerCase()}`}>Nothing is short or at its alert level.</EmptyState> : rows.length === 0 ? <EmptyState title={`No ${KIND_LABEL[kind].toLowerCase()} in stock yet`}>Use Receive stock when {kind === 'blank' ? 'garments' : 'packing items'} arrive.</EmptyState> : (
-            <TableCard subtitle={`${rows.length} ${rows.length === 1 ? 'line' : 'lines'}`}>
+            <Paged rows={rows}>{(page, footer) => (
+            <TableCard subtitle={`${rows.length} ${rows.length === 1 ? 'line' : 'lines'}`} footer={footer}>
               <table className="cards-on-phone">
                 <caption className="sr-only">{KIND_LABEL[kind]} stock</caption>
                 <thead><tr><th scope="col">Item</th><th scope="col" className="num">Received</th><th scope="col" className="num">Adjusted</th><th scope="col" className="num">Used by orders</th><th scope="col" className="num">Reserved</th><th scope="col" className="num">On hand</th><th scope="col">Alert at or below</th><th scope="col"><span className="sr-only">Actions</span></th></tr></thead>
                 <tbody>
-                  {rows.map(({ r, key, label, onHand, alertAt, level: lv }) => {
+                  {page.map(({ r, key, label, onHand, alertAt, level: lv }) => {
                     return (
                       <tr key={String(r.stock_key)}>
                         <th scope="row" data-label="Item">{label}</th>
@@ -242,7 +245,7 @@ export function InventoryPage() {
                   })}
                 </tbody>
               </table>
-            </TableCard>
+            </TableCard>)}</Paged>
           )}
         </section>
       )}
@@ -256,12 +259,13 @@ export function InventoryPage() {
         <section className="stack" aria-labelledby="hi-title">
           <h2 id="hi-title">History</h2>
           {history.length === 0 ? <EmptyState title="Nothing recorded yet" /> : (
-            <TableCard subtitle={`${history.length} entries`}>
+            <Paged rows={history}>{(page, footer) => (
+            <TableCard subtitle={`${history.length} entries`} footer={footer}>
               <table className="cards-on-phone">
                 <caption className="sr-only">Stock deliveries, adjustments and use by orders, newest first</caption>
                 <thead><tr><th scope="col">Date</th><th scope="col">Type</th><th scope="col">Item</th><th scope="col" className="num">Qty</th><th scope="col">Supplier</th><th scope="col" className="num">Cost per unit</th><th scope="col">Reason / note</th></tr></thead>
                 <tbody>
-                  {history.map(({ id, m, u }) => m ? (
+                  {page.map(({ id, m, u }) => m ? (
                     <tr key={id}>
                       <td data-label="Date">{String(m.moved_on)}</td>
                       <td data-label="Type">{m.movement_type === 'receipt' ? 'Received' : 'Adjustment'}</td>
@@ -284,7 +288,7 @@ export function InventoryPage() {
                   ))}
                 </tbody>
               </table>
-            </TableCard>
+            </TableCard>)}</Paged>
           )}
           {history.length >= 200 && <p className="muted">Showing the latest 200 entries.</p>}
         </section>

@@ -1,3 +1,4 @@
+import { Paged } from '../components/usePaged'
 import { useMemo } from 'react'
 import { ErrorState, LoadingState } from '../components/StateViews'
 import { formatDateTime } from '../lib/format'
@@ -19,13 +20,15 @@ export function PriceHistory({ data }: { data: RefData }) {
       <h2 id="ph-title">Price history</h2>
       <p className="muted">The most recent price changes, newest first. Prices are in {cur}.</p>
       {rows.length === 0 ? <p role="status">No price changes recorded yet.</p> : (
+        <Paged rows={rows}>{(page, footer) => (<>
         <div className="table-wrap"><table>
           <caption className="sr-only">Price changes</caption>
           <thead><tr><th scope="col">When</th><th scope="col">Who</th><th scope="col">Price</th><th scope="col">From</th><th scope="col">To</th></tr></thead>
-          <tbody>{rows.map((r) => (
+          <tbody>{page.map((r) => (
             <tr key={r.id}><td>{when(r.at)}</td><td>{r.who}</td><td>{r.what}</td><td>{r.from}</td><td>{r.to}</td></tr>
           ))}</tbody>
         </table></div>
+        {footer}</>)}</Paged>
       )}
     </section>
   )

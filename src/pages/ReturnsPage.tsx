@@ -6,6 +6,7 @@ import { todayIn, useShopSettings } from '../orders/api'
 import { useReference } from '../reference/api'
 import { useReturns } from '../returns/api'
 import { ReturnCard } from '../returns/ReturnCard'
+import { Paged } from '../components/usePaged'
 
 /** Returns waiting for a parcel or with pieces still on hold are "open". Start a return from the order itself. */
 export function ReturnsPage() {
@@ -26,10 +27,11 @@ export function ReturnsPage() {
         <li><button type="button" className="btn" aria-pressed={tab === 'all'} onClick={() => setTab('all')}>All returns</button></li>
       </ul></nav>
       {shown.length === 0 ? <EmptyState title={tab === 'open' ? 'Nothing needs attention' : 'No returns yet'}>Open a return from an order that has been sent.</EmptyState> : (
-        <div className="stack">{shown.map((r) => (
-          <ReturnCard key={r.id} ret={r} lines={lines.filter((l) => l.return_id === r.id)} refunds={refunds.filter((f) => f.return_id === r.id)}
-            tables={ref.data.tables} isAdmin={isAdmin} today={today} digits={ref.data.settings.currency_minor_digits} />
-        ))}</div>
+        <Paged rows={shown} size={10}>{(page, footer) => (<>
+          <div className="stack">{page.map((r) => (
+            <ReturnCard key={r.id} ret={r} lines={lines.filter((l) => l.return_id === r.id)} refunds={refunds.filter((f) => f.return_id === r.id)}
+              tables={ref.data.tables} isAdmin={isAdmin} today={today} digits={ref.data.settings.currency_minor_digits} />
+          ))}</div>{footer}</>)}</Paged>
       )}
     </>
   )

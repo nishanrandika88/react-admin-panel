@@ -10,6 +10,7 @@ import { EmptyState, ErrorState, LoadingState } from '../components/StateViews'
 import { callFunction } from '../lib/functions'
 import { getSupabase } from '../lib/supabase'
 import { TableCard } from '../components/TableCard'
+import { Paged } from '../components/usePaged'
 
 type CreateValues = z.input<typeof createUserSchema>
 
@@ -102,14 +103,15 @@ export function UsersPage() {
       {users.isError && <ErrorState message={users.error.message} onRetry={() => void users.refetch()} />}
       {users.isSuccess && users.data.length === 0 && <EmptyState title="No users yet" />}
       {users.isSuccess && users.data.length > 0 && (
-        <TableCard subtitle={`${users.data.length} ${users.data.length === 1 ? 'user' : 'users'}`}>
+        <Paged rows={users.data}>{(page, footer) => (
+        <TableCard subtitle={`${users.data.length} ${users.data.length === 1 ? 'user' : 'users'}`} footer={footer}>
           <table className="cards-on-phone">
             <caption className="sr-only">Users</caption>
             <thead>
               <tr><th scope="col">Username</th><th scope="col">Name</th><th scope="col">Role</th><th scope="col">Status</th><th scope="col">Actions</th></tr>
             </thead>
             <tbody>
-              {users.data.map((u) => {
+              {page.map((u) => {
                 const self = u.id === me
                 return (
                   <tr key={u.id}>
@@ -152,7 +154,7 @@ export function UsersPage() {
               })}
             </tbody>
           </table>
-        </TableCard>
+        </TableCard>)}</Paged>
       )}
     </>
   )
