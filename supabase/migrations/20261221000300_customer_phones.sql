@@ -64,5 +64,6 @@ begin
     values (auth.uid(), 'customer_phones', a.customer_id::text, 'update', jsonb_build_object('removed_phone', a.phone, 'label', a.label));
 end $$;
 
+revoke all on function public.customer_aliases_no_delete() from public, anon, authenticated;
 revoke all on function public.add_customer_phone(uuid, text, text), public.remove_customer_phone(text) from public, anon;
 grant execute on function public.add_customer_phone(uuid, text, text), public.remove_customer_phone(text) to authenticated, service_role;

@@ -7,7 +7,10 @@
 alter table public.packing_items
   add column group_name text check (group_name is null or char_length(btrim(group_name)) between 1 and 50),
   add column variant    text check (variant is null or char_length(btrim(variant)) between 1 and 25);
+-- a backfill, not a change anyone made: keep it out of the audit log
+alter table public.packing_items disable trigger packing_items_audit;
 update public.packing_items set group_name = name;
+alter table public.packing_items enable trigger packing_items_audit;
 
 create function public.packing_items_build_name() returns trigger
 language plpgsql set search_path = '' as $$
@@ -24,3 +27,4 @@ end $$;
 create trigger packing_items_a_name before insert or update on public.packing_items
   for each row execute function public.packing_items_build_name();
 alter table public.packing_items alter column group_name set not null;
+revoke all on function public.packing_items_build_name() from public, anon, authenticated;
