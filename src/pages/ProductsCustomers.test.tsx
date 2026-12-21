@@ -79,6 +79,21 @@ describe('ProductsPage (artworks)', () => {
     expect(screen.queryByRole('button', { name: 'New artwork' })).not.toBeInTheDocument()
     expect(screen.queryByRole('button', { name: /Deactivate/ })).not.toBeInTheDocument()
   })
+  it('artworks can be shown as thumbnails or as a list, and the choice is remembered', async () => {
+    localStorage.removeItem('artworks-view')
+    const first = renderWithAuth(<ProductsPage />, staff())
+    await screen.findByRole('heading', { name: /Sample Design/, level: 2 })
+    const grid = () => document.querySelector('.artwork-grid')!
+    expect(grid()).not.toHaveClass('artwork-grid--list')
+    expect(screen.getByRole('button', { name: 'Thumbnails' })).toHaveAttribute('aria-pressed', 'true')
+    await userEvent.click(screen.getByRole('button', { name: 'List' }))
+    expect(grid()).toHaveClass('artwork-grid--list')
+    first.unmount()
+    renderWithAuth(<ProductsPage />, staff())
+    await screen.findByRole('heading', { name: /Sample Design/, level: 2 })
+    expect(grid()).toHaveClass('artwork-grid--list')
+    localStorage.removeItem('artworks-view')
+  })
   it('admin can start a new artwork; it needs a name and a print technique', async () => {
     renderWithAuth(<ProductsPage />, admin())
     await userEvent.click(await screen.findByRole('button', { name: 'New artwork' }))

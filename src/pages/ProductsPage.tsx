@@ -1,4 +1,4 @@
-import { Image as ImageIcon, Plus } from 'lucide-react'
+import { Image as ImageIcon, LayoutGrid, List, Plus } from 'lucide-react'
 import { useMemo, useState, type FormEvent } from 'react'
 import { useAuth } from '../auth/AuthContext'
 import { Field } from '../components/Field'
@@ -85,6 +85,9 @@ export function ProductsPage() {
   const avail = useAvailability()
   const [creating, setCreating] = useState(false)
   const [q, setQ] = useState('')
+  // thumbnails or a compact list; remembered on this device
+  const [view, setViewState] = useState<'grid' | 'list'>(() => { try { return localStorage.getItem('artworks-view') === 'list' ? 'list' : 'grid' } catch { return 'grid' } })
+  const setView = (v: 'grid' | 'list') => { setViewState(v); try { localStorage.setItem('artworks-view', v) } catch { /* private mode: the choice just is not remembered */ } }
   const printTypes = useMemo(() => refData.data?.tables.print_types ?? [], [refData.data])
   const printSizes = useMemo(() => refData.data?.tables.print_sizes ?? [], [refData.data])
   const designs = (cat.data?.designs ?? []).filter((d) => !d.archived_at && d.name.toLowerCase().includes(q.trim().toLowerCase()))
@@ -101,10 +104,16 @@ export function ProductsPage() {
         : refData.isError ? <ErrorState message={(refData.error as Error).message} onRetry={() => void refData.refetch()} />
         : (
           <div className="stack">
-            <div className="field"><label htmlFor="p-search">Search artworks</label><input id="p-search" type="search" value={q} onChange={(e) => setQ(e.target.value)} autoComplete="off" /></div>
+            <div className="inline-form">
+              <div className="field"><label htmlFor="p-search">Search artworks</label><input id="p-search" type="search" value={q} onChange={(e) => setQ(e.target.value)} autoComplete="off" /></div>
+              <div className="view-toggle" role="group" aria-label="View">
+                <button type="button" className="btn btn--small" aria-pressed={view === 'grid'} onClick={() => setView('grid')}><LayoutGrid size={14} aria-hidden="true" />Thumbnails</button>
+                <button type="button" className="btn btn--small" aria-pressed={view === 'list'} onClick={() => setView('list')}><List size={14} aria-hidden="true" />List</button>
+              </div>
+            </div>
             {designs.length === 0
               ? <EmptyState title={q ? 'No artworks match that search' : 'No artworks yet'}>{q ? 'Try a different name.' : isAdmin ? 'Start with New artwork. The picture is optional and can be added later.' : 'An administrator adds artworks. You can add a picture once they exist.'}</EmptyState>
-              : <div className="artwork-grid">{designs.map((d) => <DesignCard key={d.id} design={d} cat={cat.data} printTypes={printTypes} printSizes={printSizes} stock={avail.data ?? []} isAdmin={isAdmin} />)}</div>}
+              : <div className={`artwork-grid${view === 'list' ? ' artwork-grid--list' : ''}`}>{designs.map((d) => <DesignCard key={d.id} design={d} cat={cat.data} printTypes={printTypes} printSizes={printSizes} stock={avail.data ?? []} isAdmin={isAdmin} />)}</div>}
           </div>
         )}
     </>
