@@ -1,32 +1,44 @@
-# Merge and deploy checklist: the upgrade branches
+# Deploy checklist
 
-Eight branches, each built on the one before. **Do them in this order; do not skip ahead.** Nothing here has been run against the hosted database or Vercel. Tick each box as you go.
+Everything is merged into `main`. There are no upgrade branches left to merge: this page is the order of work for putting `main` on the hosted Supabase project and Vercel. **Nothing here has been run against the hosted database or Vercel yet.** Tick each box as you go.
 
-| # | Branch | What it adds | Migration |
-|---|---|---|---|
-| 1 | `feat/customers-products-images` | Customers (recognised by mobile number), designs, products, variants, product pictures | `20261219000100` |
-| 2 | `feat/stock-recipes` | Recipes, transfer stock, reservations, availability, product-based order lines | `20261219000200` |
-| 3 | `feat/purchasing` | Purchase orders, goods received, supplier items, inbound stock | `20261219000300` |
-| 4 | `feat/order-tracks` | Payment and delivery tracks, COD reconciliation | `20261219000400` |
-| 5 | `feat/returns` | Returns, inspection, holds, refunds | `20261219000500` |
-| 6 | `feat/production` | Press queue, QC, rework, scrap (off until an admin turns it on) | `20261219000600` |
-| 7 | `feat/nav-ci` | Grouped sidebar, GitHub Actions CI | none |
-| 8 | `feat/customer-merge` | Merge duplicate customers (admin), merged numbers lead to the kept customer | `20261219000700` |
-| 9 | `feat/orphan-pictures` | Admin tool in Settings to find and remove unused picture files | `20261219000800` |
-| 10 | `feat/price-lists` | Price history tab (admin), reads the audit log | none |
-| 11 | `feat/supplier-payments` | Supplier payments and what is owed per purchase order (admin) | `20261219000900` |
+For the first-time setup of a hosted project (Auth settings, SMTP, Edge Functions, first admin) follow the [README](../README.md#hosted-supabase-setup). This page covers the migrations, what changed for the people using the app, and what to check afterwards.
 
-## What changes for the people using the app
+## What is in `main` (31 migrations, applied in file-name order)
 
-Read this before you merge so nothing surprises you or your staff.
+| Files | What they add |
+|---|---|
+| `20261212000100` to `20261212001200` | The base app: sign-in and roles, audit log, catalog, orders and pricing, reference data, inventory ledger, packing, settings and branding, hardening |
+| `20261219000100` | Customers (recognised by mobile number), artworks, product pictures |
+| `20261219000200` | Print stock per artwork and size, stock reservations, availability |
+| `20261219000300` | Purchase orders, goods received, inbound stock |
+| `20261219000400` | Payment and delivery tracks, COD reconciliation |
+| `20261219000500` | Returns, inspection, holds, refunds |
+| `20261219000600` | Production (added, then removed by `20261220000200`) |
+| `20261219000700` | Merge duplicate customers |
+| `20261219000800` | Tool to find and remove unused picture files |
+| `20261219000900` | Supplier payments and what is owed per purchase order |
+| `20261220000100` | **Order lines = one blank shirt + any number of prints.** Removes recipes, pre-made products, SKUs and "print work" stock |
+| `20261220000200` | **Removes Production** (tables, queue, QC) |
+| `20261220000300` | Supplier code and cost are remembered when a purchase order is placed |
+| `20261220000400`, `20261220000500` | Returned printed shirts can be kept as **ready-made pieces** and used on orders |
+| `20261220000600` | One picture per artwork |
+| `20261220000700` | Orders go New -> Ready directly (no "In progress" step) |
+| `20261220000800` | Saving an order applies new items before cancellations (swapping an item works) |
+| `20261220000900` | An order whose delivery failed cannot be marked Completed |
+| `20261220001000` | Wording of the printed-piece return message |
 
-- **Bank-transfer orders must be verified before dispatch.** Staff enter the bank reference or slip number on the order ("Payment and delivery"). An order cannot be dispatched until then. Existing "paid" orders are treated as already verified. COD orders are not affected.
-- **Existing orders are backfilled, not changed.** Paid stays paid, COD with cash collected becomes "courier has the cash", dispatched becomes "in transit", completed becomes "delivered". Order totals, prices and statuses are not touched.
-- **Customers are created from your existing orders** by mobile number (last 9 digits). Orders with the same number are linked to one customer. Details already typed on an order are never overwritten. Check the Customers page afterwards for numbers that look wrong.
-- **Production tracking is OFF.** Nothing about how items are marked Done changes until an admin turns it on (Production page). Orders already In progress at that moment keep the old way.
-- **New order form:** staff can now pick a product (design, colour, size). It needs a published recipe, so a product with no recipe cannot be ordered yet. The old "custom garment (advanced)" form still works.
-- **Prices, recipes and supplier items start empty.** An admin enters recipes (Products), and optionally supplier codes and costs (Purchasing).
-- **Pictures** are stored in a new **private** storage bucket (`product-images`, 5 MB, PNG/JPEG/WebP).
+What was decided and why is in [DECISIONS.md](DECISIONS.md).
+
+## What the people using the app will notice
+
+- **Orders are one blank shirt plus any number of prints.** Each print is an artwork, a print size and a place on the shirt (Front, Back...). Blank shirts, prints (counted per artwork and print size) and packing are all stock. Everything an order needs is held when it is saved and used up when it is dispatched. Cancelling gives it back. Stock may go short: the order form warns but never blocks.
+- **Artworks replace Products.** The page is **Artworks** (a picture for the print supplier plus its print technique). Pre-made products, SKUs, recipes and the Production page are gone.
+- **Order steps:** New -> Ready (every item ticked Done) -> Dispatched -> Completed. The tracking number is typed in the Dispatch step. Bank-transfer orders must be verified (bank reference) before dispatch. COD orders need the cash marked collected before Completed. A failed delivery blocks Completed until it is retried.
+- **Stock in:** Inventory -> Receive stock handles blank garments, packing and prints in one form (cost and supplier optional), so old stock can be entered without purchase orders. Purchase orders are for new buying and for tracking what you owe.
+- **Returns:** an unprinted shirt goes back on the shelf as a blank. A printed shirt in good condition is kept as a **ready-made piece** (it can be picked on a new order instead of a blank shirt and new prints); otherwise it is scrapped or held.
+- **Pictures** are one per artwork, shrunk in the browser before upload, in the private `product-images` bucket (5 MB, PNG/JPEG/WebP).
+- **Long lists are paged** (20 per page).
 
 ## Before anything touches the hosted database
 
@@ -36,100 +48,100 @@ Read this before you merge so nothing surprises you or your staff.
   supabase db dump --linked --data-only -f backup-data.sql
   ```
   Keep both files somewhere private. They contain customer data. Do not commit them.
-- [ ] Check Database → Backups in the Supabase dashboard so you know what the plan keeps and for how long.
-- [ ] Pick a quiet time. The migrations are quick and additive (nothing is dropped or deleted), but the backfills touch every order.
-- [ ] Tell staff the app may be briefly unavailable and what changes (see above).
-- [ ] All eleven branches are pushed and, ideally, each pull request has a green CI run.
-- [ ] You have clicked through the app locally on the final branch (see "Quick local check" below). Only automated tests have been run so far; nobody has used these screens in a browser.
+- [ ] Check Database -> Backups in the Supabase dashboard so you know what the plan keeps and for how long.
+- [ ] Pick a quiet time and tell staff the app may be briefly unavailable and what changes (see above).
+- [ ] `main` is pushed and its CI run is green.
+- [ ] You have clicked through the app locally (see "Quick local check" below).
 
-## Step 1: merge the branches into `main`, in order
+### Only if the hosted project already holds data from an older version
 
-Merge one branch at a time, oldest first. Open a pull request for each branch (base `main` once the one before it is merged; GitHub re-points the next pull request automatically if you let it delete the merged branch), review, wait for CI, merge.
+A brand-new, empty project can skip this block: `supabase db push` simply builds everything.
 
-- [ ] 1. `feat/customers-products-images`
-- [ ] 2. `feat/stock-recipes`
-- [ ] 3. `feat/purchasing`
-- [ ] 4. `feat/order-tracks`
-- [ ] 5. `feat/returns`
-- [ ] 6. `feat/production`
-- [ ] 7. `feat/nav-ci`
-- [ ] 8. `feat/customer-merge`
-- [ ] 9. `feat/orphan-pictures`
-- [ ] 10. `feat/price-lists`
-- [ ] 11. `feat/supplier-payments`
+Migrations `20261220000100` and `20261220000200` **drop things**. Check first, in the SQL editor:
 
-Merging into `main` may start a Vercel deployment of the **new frontend**. If `main` deploys automatically, **do step 2 (migrations) first**, or pause Vercel's production deployments while you merge. The new screens expect the new tables; without the migrations they show "could not load" errors. The reverse is safe: the migrations on their own do not break the old frontend (they only add things), with one exception: the old frontend cannot verify bank transfers, so it cannot dispatch **new** bank-transfer orders. Keep that gap short.
+```sql
+-- orders written with the old product/recipe lines. Should be 0. If not, stop and ask before pushing.
+select count(*) from public.order_items where sellable_variant_id is not null;
+-- stock entered as "print work" (the new rule refuses new ones; old rows stay as history)
+select count(*) from public.stock_movements where kind = 'print';
+-- production history that will be deleted with the Production tables
+select count(*) from public.production_jobs;
+```
 
-Easiest safe order: backup → migrations → merge/deploy.
+- Recipes, pre-made products, variants and SKUs, and the product pictures that are not attached to an artwork, are deleted by `20261220000100`. Artwork pictures are kept.
+- Production jobs and events are deleted by `20261220000200`. Orders and items keep their statuses.
+- Existing print-work stock stays in the history but no longer counts as stock. Enter the prints you hold per artwork and print size under Inventory -> Receive stock -> Prints.
+- Restoring any of this means restoring the backup.
 
-## Step 2: apply the migrations to the hosted project
+## Step 1: apply the migrations to the hosted project
 
 - [ ] Preview what will run (changes nothing):
   ```bash
   supabase link --project-ref <ref>
   supabase db push --dry-run
   ```
-  It should list exactly the nine files `20261219000100` to `20261219000900`, and nothing else. If it lists anything else, stop and find out why.
+  For an empty project it lists all 31 files. For an existing one it lists only the files after the last one applied. If it lists anything you do not expect, stop and find out why.
 - [ ] Apply them:
   ```bash
   supabase db push
   ```
-- [ ] If a migration fails, the push stops at that file and the later ones are not applied. Check the SQL editor to see what state it left (the Supabase CLI normally runs each file as one transaction, but confirm rather than assume). Do not edit a migration that has already been applied. Tell me the exact error.
+- [ ] If a migration fails, the push stops at that file and the later ones are not applied. The CLI runs each file as one transaction, but confirm the state in the SQL editor rather than assume. Do not edit a migration that has already been applied: fix forward with a new file.
 - [ ] Check in the SQL editor:
   ```sql
-  select count(*) from public.customers;                                   -- one per distinct mobile number in your orders
-  select payment_status, count(*) from public.orders group by 1;          -- no nulls; paid orders show 'paid'
-  select production_tracking from public.app_settings;                    -- false
-  select id, public from storage.buckets where id = 'product-images';     -- exists, public = false
+  select version from supabase_migrations.schema_migrations order by version desc limit 1;   -- 20261220001000
+  select id, public from storage.buckets where id = 'product-images';                         -- exists, public = false
+  select to_regclass('public.production_jobs'), to_regclass('public.recipes');                -- both null
+  select count(*) from public.customers;                                                      -- one per distinct mobile number in your orders
   ```
-- [ ] No new Edge Function secrets are needed. Nothing to redeploy under `supabase/functions`.
+- [ ] No new Edge Function secrets are needed, and nothing under `supabase/functions` changed since the base release.
 
-## Step 3: deploy the frontend
+## Step 2: deploy the frontend
+
+Merging into `main` may already start a Vercel deployment. The new screens expect the new tables, so **apply the migrations (step 1) first**, or pause Vercel's production deployments until they are in. The reverse order is not safe: the old frontend does not know the new order lines.
 
 - [ ] Vercel builds from `main`. No new environment variables are needed (`VITE_SUPABASE_URL` and `VITE_SUPABASE_ANON_KEY` stay as they are).
 - [ ] Confirm the production deployment finished and opens.
-- [ ] Optional but recommended: in GitHub, Settings → Branches → protect `main` and require the `checks` job, so a failing build can never be merged again.
+- [ ] Optional but recommended: in GitHub, Settings -> Branches -> protect `main` and require the `checks` job.
 
-## Step 4: smoke test on the live site
+## Step 3: smoke test on the live site
 
-Sign in as an admin and as a staff member (use real accounts; do not create test orders against real customers' numbers).
+Sign in as an admin and as a staff member. Use test customers, not real customers' numbers.
 
-- [ ] The sidebar shows the groups: Overview, Products, Purchasing, Stock, Production, Orders, Settings. Staff do not see Users or Settings.
-- [ ] **Customers:** the list looks right; open one and check its orders. Admin: the *Possible duplicates* tab lists customers sharing a name. Only merge two records you are sure are the same person: a merge cannot be undone from the app.
-- [ ] **Products:** create a design, a product and its variants; add a picture (it appears; the first picture is the cover). As admin, write and publish a recipe.
-- [ ] **New order:** type a mobile number that exists; the returning customer is recognised. Add a product line; a shortage shows a warning but does not block saving.
-- [ ] **Purchasing:** create a purchase order, place it: Inventory → Availability shows the quantity as *inbound* and stock is unchanged. Receive part of it: stock rises by exactly that amount. Receive the same form twice quickly: only once counts.
-- [ ] **Bank transfer order:** dispatch is refused until you verify with a reference. Verify, dispatch, mark delivered.
-- [ ] **COD order:** mark cash collected; on **COD cash** record the courier's payment. A different amount asks for a note.
-- [ ] **Returns:** start a return on a sent order; receive it; put an unprinted piece back on the shelf (stock +1), hold or scrap another. As admin, record a refund; it cannot exceed the order total.
-- [ ] **Production (optional):** leave it off until you are ready. To try it, an admin turns it on, moves one *new* order to In progress, and works it through press and QC. Turn it off again if you do not want it yet.
-- [ ] Reload `/orders`, `/production` and `/cod` directly; they open (single-page-app rewrite).
+- [ ] **Sidebar:** groups Overview, Products (Artworks, Price list), Purchasing, Stock, Orders (Orders, Returns, COD cash, Customers) and Settings (Reference data, Users, Settings). There is no Production page. Staff do not see Users or Settings.
+- [ ] **Settings:** upload the business logo again if it is missing.
+- [ ] **Artworks:** create an artwork with a print technique and one picture (a big photo is shrunk). Switch Thumbnails / List.
+- [ ] **Inventory -> Receive stock:** add some blank shirts, a packing item and prints (artwork + print size). They appear on Stock levels and in History (prints included).
+- [ ] **Purchasing:** create a purchase order, place it (Availability shows the quantity as inbound, stock unchanged), receive part of it (stock rises by exactly that). The supplier's code and cost are remembered for the next order.
+- [ ] **New order (bank transfer):** one shirt with two prints (for example A4 Front and A4 Back). Saving holds 1 blank, 2 prints and the packing (Stock levels -> Reserved). Mark the items Done, mark the order Ready, verify the payment with a bank reference, type a tracking number and dispatch. Stock is used up. Mark delivered, then Completed.
+- [ ] **Swap an item:** edit an order, add a second item and cancel the first in one save. It saves.
+- [ ] **COD order:** mark the cash collected, complete it, then record the courier's payment on **COD cash**. A failed delivery blocks Completed.
+- [ ] **Returns:** start a return on a sent order with a printed shirt: restock is refused, **Keep as ready-made piece** works (Inventory -> Availability -> Ready-made pieces). Start a new order with the same shirt and prints and tick **Use a ready-made piece**. An unprinted shirt goes back as a blank (+1). As admin, record a refund (it cannot exceed the order total).
+- [ ] **Lists:** with more than 20 rows, the Showing / Previous / Next strip appears.
+- [ ] Reload `/orders`, `/returns` and `/cod` directly; they open (single-page-app rewrite).
 
 ## If something goes wrong
 
 There are no "down" migrations. In order of preference:
 
-1. **Frontend problem only:** in Vercel, promote the previous deployment back to production (Deployments → the last good one → Promote). The database can stay as it is, because the new tables are additive. Remember the bank-transfer verification gap above.
-2. **A migration failed:** nothing was half-applied. Fix forward with a new migration. Do not edit a file that has already been applied.
-3. **Data is wrong after migrating:** restore from the backup you took in "Before anything touches the hosted database". Restoring replaces data, so it loses anything entered after the backup: only do it if the damage is worse than that. Ask me to help plan it first.
-4. **Production tracking confuses staff:** an admin turns it off on the Production page. Existing jobs stay as history and orders go back to hand-ticking.
+1. **Frontend problem only:** in Vercel, promote the previous deployment back to production. If the previous frontend is from before `20261220000100`, it cannot read the new order lines, so prefer fixing forward once the migrations are applied.
+2. **A migration failed:** nothing was half-applied in that file. Fix forward with a new migration. Do not edit a file that has already been applied.
+3. **Data is wrong after migrating:** restore from the backup you took above. Restoring replaces data, so it loses anything entered after the backup. Only do it if the damage is worse than that, and plan it first.
 
-Each migration file ends with a rollback note listing what to drop by hand if nobody has used the feature yet.
-
-## Quick local check before you merge
+## Quick local check before deploying
 
 ```bash
-git checkout feat/nav-ci          # the last branch contains everything
+git checkout main
 supabase start
 supabase db reset                 # LOCAL ONLY: wipes the local database and re-applies all migrations
 npm run dev:seed-admin            # throwaway local admin 'owner'
-npm run dev
+npm run dev                       # http://localhost:5173
 ```
 
-Click through the smoke test above against `http://localhost:5173`. Never run `supabase db reset` against the hosted project.
+If invite and reset emails or the user pages cannot reach the Edge runtime, run `npm run dev:gateway` and set `VITE_SUPABASE_URL` to `http://127.0.0.1:54399` in `.env.local` (see the README). Click through the smoke test against `http://localhost:5173`. Never run `supabase db reset` against the hosted project.
 
 ## Known gaps (not blockers)
 
-- Not yet built: price lists by variant, channel and date; un-merging customers; clean-up of picture files that were uploaded but never attached; supplier payments and invoices; refund suggestions; production timing reports.
+- Not built: price lists by channel and date, un-merging customers, supplier invoices, refund suggestions, an admin screen to write off ready-made pieces (the database function `adjust_ready_made` exists), scrapped pieces shown as a recorded loss in Inventory.
+- Inventory History shows the latest 200 entries.
 - Nothing has been run against hosted Supabase or Vercel, and the Edge Functions have not been booted on Deno in the development environment (see README "Known limitations").
 - Test runs on a `/mnt` drive under WSL occasionally time out starting a worker; re-run the affected file alone. This does not happen in CI.
