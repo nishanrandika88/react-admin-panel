@@ -79,9 +79,9 @@ export function ReturnCard({ ret, lines, refunds, tables, isAdmin, today, digits
                 <div className="field"><label htmlFor={`h-${l.id}`}>{`Decision note, item ${l.order_items?.line_no ?? ''}`}</label>
                   <input id={`h-${l.id}`} maxLength={300} value={hold[l.id] ?? ''} onChange={(e) => setHold((p) => ({ ...p, [l.id]: e.target.value }))} /></div>
                 <div className="row-actions">
-                  {!l.printed && l.stock_key && <button type="button" className="btn btn--small" disabled={w.isPending || !(hold[l.id] ?? '').trim()} onClick={() => void go({ op: 'resolve', lineId: l.id, to: 'restock', note: hold[l.id]! })}>{`Put item ${l.order_items?.line_no ?? ''} back on the shelf`}</button>}
-                  {l.printed && <button type="button" className="btn btn--small" disabled={w.isPending || !(hold[l.id] ?? '').trim()} onClick={() => void go({ op: 'resolve', lineId: l.id, to: 'resell', note: hold[l.id]! })}>{`Keep item ${l.order_items?.line_no ?? ''} as a ready-made piece`}</button>}
-                  <button type="button" className="btn btn--small" disabled={w.isPending || !(hold[l.id] ?? '').trim()} onClick={() => void go({ op: 'resolve', lineId: l.id, to: 'scrap', note: hold[l.id]! })}>{`Scrap item ${l.order_items?.line_no ?? ''}`}</button>
+                  {!l.printed && l.stock_key && <button type="button" className="btn" disabled={w.isPending || !(hold[l.id] ?? '').trim()} onClick={() => void go({ op: 'resolve', lineId: l.id, to: 'restock', note: hold[l.id]! })}>{`Put item ${l.order_items?.line_no ?? ''} back on the shelf`}</button>}
+                  {l.printed && <button type="button" className="btn" disabled={w.isPending || !(hold[l.id] ?? '').trim()} onClick={() => void go({ op: 'resolve', lineId: l.id, to: 'resell', note: hold[l.id]! })}>{`Keep item ${l.order_items?.line_no ?? ''} as a ready-made piece`}</button>}
+                  <button type="button" className="btn" disabled={w.isPending || !(hold[l.id] ?? '').trim()} onClick={() => void go({ op: 'resolve', lineId: l.id, to: 'scrap', note: hold[l.id]! })}>{`Scrap item ${l.order_items?.line_no ?? ''}`}</button>
                 </div>
               </div>
             )}
@@ -93,12 +93,12 @@ export function ReturnCard({ ret, lines, refunds, tables, isAdmin, today, digits
           <div className="field"><label htmlFor={`rd-${ret.id}`}>Received on</label><input id={`rd-${ret.id}`} type="date" max={today} value={date} onChange={(e) => setDate(e.target.value)} /></div>
           <div className="row-actions">
             <button type="button" className="btn btn--primary" disabled={w.isPending} onClick={() => void receive()}>Parcel received: save inspection</button>
-            <button type="button" className="btn btn--small" onClick={() => setCancelling((c) => !c)} aria-pressed={cancelling}>Cancel this return</button>
+            <button type="button" className="btn" onClick={() => setCancelling((c) => !c)} aria-pressed={cancelling}>Cancel this return</button>
           </div>
           {cancelling && (
             <div className="cancel-box" role="group" aria-label="Cancel return">
               <div className="field"><label htmlFor={`cr-${ret.id}`}>Reason for cancelling</label><input id={`cr-${ret.id}`} value={reason} maxLength={300} onChange={(e) => setReason(e.target.value)} /></div>
-              <button type="button" className="btn btn--small btn--danger" disabled={w.isPending || !reason.trim()} onClick={() => void go({ op: 'cancel', returnId: ret.id, reason })}>Confirm cancel</button>
+              <button type="button" className="btn btn--danger" disabled={w.isPending || !reason.trim()} onClick={() => void go({ op: 'cancel', returnId: ret.id, reason })}>Confirm cancel</button>
             </div>
           )}
         </div>
@@ -113,7 +113,7 @@ export function ReturnCard({ ret, lines, refunds, tables, isAdmin, today, digits
               <div className="field"><label htmlFor={`rr-${ret.id}`}>Bank reference</label><input id={`rr-${ret.id}`} maxLength={120} value={ref} onChange={(e) => setRef(e.target.value)} /></div>
               <div className="field"><label htmlFor={`rt-${ret.id}`}>Refunded on</label><input id={`rt-${ret.id}`} type="date" max={today} value={rdate} onChange={(e) => setRdate(e.target.value)} /></div>
               <div className="field"><label htmlFor={`rn-${ret.id}`}>Note (optional)</label><input id={`rn-${ret.id}`} maxLength={300} value={rnote} onChange={(e) => setRnote(e.target.value)} /></div>
-              <div className="form-grid__end"><button type="button" className="btn btn--small" disabled={w.isPending} onClick={() => void refund()}>Record refund</button></div>
+              <div className="form-grid__end"><button type="button" className="btn btn--primary" disabled={w.isPending} onClick={() => void refund()}>Record refund</button></div>
             </div>
           ) : <p className="muted">Only an administrator records refunds.</p>}
         </section>

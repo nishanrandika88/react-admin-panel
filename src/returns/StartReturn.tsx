@@ -15,7 +15,7 @@ export function StartReturn({ orderId, items, taken, deliveryFailed, tables }: {
   const avail = items.filter((i) => i.status !== 'cancelled' && !taken.has(i.id))
   if (avail.length === 0) return null
   const name = (i: OrderItem) => `Item ${i.line_no}: ${(tables.products?.find((p) => p.id === i.product_id)?.name as string | undefined) ?? 'Garment'} · ${String(tables.colors?.find((c) => c.id === i.color_id)?.name ?? '')}`
-  if (!open) return <div><button type="button" className="btn btn--small" onClick={() => setOpen(true)}>Start a return…</button></div>
+  if (!open) return <div><button type="button" className="btn" onClick={() => setOpen(true)}>Start a return…</button></div>
   const submit = async () => {
     setErr(null)
     if (chosen.size === 0) return setErr('Tick the items that are coming back.')
@@ -36,7 +36,7 @@ export function StartReturn({ orderId, items, taken, deliveryFailed, tables }: {
       {err && <p role="alert" className="field-error">{err}</p>}
       <div className="row-actions">
         <button type="button" className="btn btn--primary" disabled={w.isPending} onClick={() => void submit()}>Open return</button>
-        <button type="button" className="btn btn--small" onClick={() => setOpen(false)}>Never mind</button>
+        <button type="button" className="btn" onClick={() => setOpen(false)}>Never mind</button>
       </div>
     </div>
   )
