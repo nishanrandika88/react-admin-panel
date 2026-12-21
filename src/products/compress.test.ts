@@ -21,3 +21,12 @@ describe('compressImage', () => {
     expect((await compressImage(f)).file).toBe(f)
   })
 })
+
+describe('compressImage options', () => {
+  it('leaves a file alone when the browser cannot decode pictures (no createImageBitmap)', async () => {
+    const { compressImage } = await import('./compress')
+    const f = new File([new Uint8Array(10)], 'i.png', { type: 'image/png' })
+    const r = await compressImage(f, { maxSide: 64, type: 'image/png', square: true, force: true })
+    expect(r).toMatchObject({ changed: false, file: f })
+  })
+})

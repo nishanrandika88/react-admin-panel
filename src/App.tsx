@@ -1,6 +1,7 @@
 import { Route, Routes } from 'react-router-dom'
 import { RequireAdmin, RequireAuth } from './auth/guards'
 import { AppShell } from './components/AppShell'
+import { BrandingHead } from './settings/BrandingHead'
 import { NAV_ITEMS } from './nav'
 import { ComingSoon } from './pages/ComingSoon'
 import { CustomersPage } from './pages/CustomersPage'
@@ -26,6 +27,8 @@ const REAL_PAGES = new Set(['/', '/settings', '/users', '/orders', '/reference',
 
 export function App() {
   return (
+    <>
+    <BrandingHead />
     <Routes>
       <Route path="/login" element={<LoginPage />} />
       <Route path="/forgot-password" element={<ForgotPasswordPage />} />
@@ -56,5 +59,6 @@ export function App() {
         </Route>
       </Route>
     </Routes>
+    </>
   )
 }

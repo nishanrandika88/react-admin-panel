@@ -23,7 +23,7 @@ describe('settings table RLS', () => {
   it('staff can read but every write is refused or touches nothing', async () => {
     await asUser(db, staff, async () => {
       expect((await db.query('select * from public.app_settings')).rows).toHaveLength(1)
-      for (const set of ["business_name='Hacked'", 'margin_percent=99', "currency_code='XXX'", "timezone='UTC'", "date_format='mdy'", "logo_path='logo/x.png'"]) {
+      for (const set of ["business_name='Hacked'", 'margin_percent=99', "currency_code='XXX'", "timezone='UTC'", "date_format='mdy'", "logo_path='logo/x.png'", "favicon_path='favicon/x.png'", "tab_title='Hacked'"]) {
         const r = await db.query(`update public.app_settings set ${set} where id returning id`).catch(() => ({ rows: [] }))
         expect(r.rows, set).toHaveLength(0)
       }
@@ -31,15 +31,20 @@ describe('settings table RLS', () => {
     const s = await settings()
     expect([s.business_name, s.margin_percent, s.logo_path]).toEqual(['My Shop (placeholder)', '30.00', null])
   })
-  it('anon cannot read the table, but public_branding() shows only the name and logo', async () => {
+  it('anon cannot read the table, but public_branding() shows only the name, logo, icon and tab title', async () => {
     await asAnon(db, async () => {
       expect(await rejected(db.query('select * from public.app_settings'))).toBe(true)
       const b = (await db.query('select * from public.public_branding()')).rows[0]
-      expect(Object.keys(b!).sort()).toEqual(['business_name', 'logo_path'])
+      expect(Object.keys(b!).sort()).toEqual(['business_name', 'favicon_path', 'logo_path', 'tab_title'])
     })
   })
+  it('an admin can set the favicon and tab title, and the change is audited', async () => {
+    await asUser(db, admin, () => db.query("update public.app_settings set favicon_path='favicon/a.png', tab_title='My Shop - Admin' where id"))
+    const b = (await db.query<{ favicon_path: string; tab_title: string }>('select * from public.public_branding()')).rows[0]!
+    expect([b.favicon_path, b.tab_title]).toEqual(['favicon/a.png', 'My Shop - Admin'])
+  })
   it('validates values in the database: logo path shape, date format, margin range, time zone, name length', async () => {
-    const bad = ["logo_path='../x.png'", "logo_path='logo/a b.png'", "date_format='xx'", 'margin_percent=-1', 'margin_percent=1001', "timezone='Nowhere/Land'", "business_name='  '", "currency_code='lkr'"]
+    const bad = ["logo_path='../x.png'", "logo_path='logo/a b.png'", "favicon_path='logo/a.png'", "favicon_path='favicon/../a.png'", "tab_title=''", "tab_title='  '", `tab_title='${'x'.repeat(61)}'`, "date_format='xx'", 'margin_percent=-1', 'margin_percent=1001', "timezone='Nowhere/Land'", "business_name='  '", "currency_code='lkr'"]
     for (const set of bad) expect(await rejected(asUser(db, admin, () => db.query(`update public.app_settings set ${set} where id`))), set).toBe(true)
   })
 })

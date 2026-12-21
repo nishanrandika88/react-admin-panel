@@ -38,7 +38,7 @@ const admin = () => fakeAuth({ status: 'signedIn', profile: adminProfile })
 
 beforeEach(() => {
   db.writes = []; db.uploads = []; db.removed = []; db.updateResult = 'ok'; db.loadError = false; db.uploadError = false
-  db.settings = { business_name: 'Test Shop', currency_code: 'LKR', currency_minor_digits: 2, timezone: 'Asia/Colombo', margin_percent: '30.00', date_format: 'dmy', logo_path: null }
+  db.settings = { business_name: 'Test Shop', currency_code: 'LKR', currency_minor_digits: 2, timezone: 'Asia/Colombo', margin_percent: '30.00', date_format: 'dmy', logo_path: null, favicon_path: null, tab_title: null }
   URL.createObjectURL = vi.fn(() => 'blob:preview'); URL.revokeObjectURL = vi.fn()
   vi.stubGlobal('crypto', { randomUUID: () => '11111111-2222-3333-4444-555555555555' })
 })
@@ -58,6 +58,41 @@ describe('SettingsPage', () => {
     expect(group('Business name')).toContain('Display only')
     expect(group('Date style')).toContain('Display only')
     expect(screen.getByRole('heading', { name: /Logo/ }).textContent).toContain('Display only')
+  })
+
+  it('tab title: saved trimmed with the other settings; empty means "use the business name"', async () => {
+    renderWithAuth(<SettingsPage />, admin())
+    const tab = await screen.findByLabelText('Browser tab title')
+    expect(tab).toHaveValue('')
+    expect(tab).toHaveAttribute('placeholder', 'Test Shop')
+    await userEvent.type(tab, '  Orders - Test Shop ')
+    await userEvent.click(screen.getByRole('button', { name: 'Save settings' }))
+    await waitFor(() => expect(db.writes.at(-1)).toMatchObject({ tab_title: 'Orders - Test Shop' }))
+  })
+
+  it('tab title: more than 60 characters is refused and nothing is written', async () => {
+    renderWithAuth(<SettingsPage />, admin())
+    await userEvent.type(await screen.findByLabelText('Browser tab title'), 'x'.repeat(61))
+    await userEvent.click(screen.getByRole('button', { name: 'Save settings' }))
+    expect(await screen.findByText('Use 60 characters or fewer.')).toBeInTheDocument()
+    expect(db.writes).toHaveLength(0)
+  })
+
+  it('favicon: previews, uploads into favicon/, and points favicon_path at it', async () => {
+    renderWithAuth(<SettingsPage />, admin())
+    await userEvent.upload(await screen.findByLabelText('Choose an icon image'), PNG)
+    expect(await screen.findByAltText('Preview of the new icon')).toHaveAttribute('src', 'blob:preview')
+    await userEvent.click(screen.getByRole('button', { name: 'Upload icon' }))
+    await waitFor(() => expect(db.uploads).toEqual([{ path: 'favicon/11111111-2222-3333-4444-555555555555.png', type: 'image/png' }]))
+    await waitFor(() => expect(db.writes.at(-1)).toEqual({ favicon_path: 'favicon/11111111-2222-3333-4444-555555555555.png' }))
+  })
+
+  it('favicon: an SVG is refused before anything is uploaded', async () => {
+    renderWithAuth(<SettingsPage />, admin())
+    const user = userEvent.setup({ applyAccept: false })
+    await user.upload(await screen.findByLabelText('Choose an icon image'), new File(['<svg/>'], 'i.svg', { type: 'image/svg+xml' }))
+    expect(await screen.findByRole('alert')).toHaveTextContent('not accepted')
+    expect(db.uploads).toHaveLength(0)
   })
 
   it('shows an error with retry when settings cannot be loaded', async () => {
@@ -90,7 +125,7 @@ describe('SettingsPage', () => {
     await userEvent.type(screen.getByLabelText('Business name'), 'New Name')
     await userEvent.selectOptions(screen.getByLabelText('Date style'), 'ymd')
     await userEvent.click(screen.getByRole('button', { name: 'Save settings' }))
-    await waitFor(() => expect(db.writes.at(-1)).toEqual({ business_name: 'New Name', currency_code: 'LKR', timezone: 'Asia/Colombo', margin_percent: 32.5, date_format: 'ymd' }))
+    await waitFor(() => expect(db.writes.at(-1)).toEqual({ business_name: 'New Name', currency_code: 'LKR', timezone: 'Asia/Colombo', margin_percent: 32.5, date_format: 'ymd', tab_title: null }))
     expect(await screen.findByText('Saved.')).toBeInTheDocument()
   })
 
@@ -108,7 +143,7 @@ describe('SettingsPage', () => {
   it('logo: a wrong type is refused with a message before anything is uploaded', async () => {
     const user = userEvent.setup({ applyAccept: false })
     renderWithAuth(<SettingsPage />, admin())
-    await user.upload(await screen.findByLabelText('Choose an image'), new File(['<svg/>'], 'logo.svg', { type: 'image/svg+xml' }))
+    await user.upload(await screen.findByLabelText('Choose a logo image'), new File(['<svg/>'], 'logo.svg', { type: 'image/svg+xml' }))
     expect(await screen.findByRole('alert')).toHaveTextContent('not accepted')
     expect(screen.getByRole('button', { name: 'Upload logo' })).toBeDisabled()
     expect(db.uploads).toHaveLength(0)
@@ -116,7 +151,7 @@ describe('SettingsPage', () => {
 
   it('logo: shows a preview, uploads, points the setting at the file, and the new logo is shown', async () => {
     renderWithAuth(<SettingsPage />, admin())
-    await userEvent.upload(await screen.findByLabelText('Choose an image'), PNG)
+    await userEvent.upload(await screen.findByLabelText('Choose a logo image'), PNG)
     expect(await screen.findByAltText('Preview of the new logo')).toHaveAttribute('src', 'blob:preview')
     await userEvent.click(screen.getByRole('button', { name: 'Upload logo' }))
     await waitFor(() => expect(db.uploads).toEqual([{ path: 'logo/11111111-2222-3333-4444-555555555555.png', type: 'image/png' }]))
@@ -128,7 +163,7 @@ describe('SettingsPage', () => {
   it('logo: replacing removes the old file; removing resets to the default mark', async () => {
     db.settings = { ...db.settings, logo_path: 'logo/old.png' }
     renderWithAuth(<SettingsPage />, admin())
-    await userEvent.upload(await screen.findByLabelText('Choose an image'), PNG)
+    await userEvent.upload(await screen.findByLabelText('Choose a logo image'), PNG)
     await userEvent.click(await screen.findByRole('button', { name: 'Replace logo' }))
     await waitFor(() => expect(db.removed).toContainEqual(['logo/old.png']))
     db.removed = []
@@ -142,7 +177,7 @@ describe('SettingsPage', () => {
     db.settings = { ...db.settings, logo_path: 'logo/old.png' }
     db.updateResult = 'error'
     renderWithAuth(<SettingsPage />, admin())
-    await userEvent.upload(await screen.findByLabelText('Choose an image'), PNG)
+    await userEvent.upload(await screen.findByLabelText('Choose a logo image'), PNG)
     await userEvent.click(await screen.findByRole('button', { name: 'Replace logo' }))
     expect(await screen.findByRole('alert')).toHaveTextContent('Could not save')
     expect(db.removed).toEqual([['logo/11111111-2222-3333-4444-555555555555.png']])   // only the new file; the old one is untouched

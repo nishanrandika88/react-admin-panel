@@ -36,3 +36,17 @@ describe('logo validation', () => {
     expect(await validateLogo(new File([], 'a.png', { type: 'image/png' }))).toMatchObject({ ok: false, message: 'That file is empty.' })
   })
 })
+
+describe('prepareBrandImage', () => {
+  it('refuses a file that is not a real PNG/JPEG/WebP, even when it is small', async () => {
+    const { prepareBrandImage, FAVICON_SPEC } = await import('./logo')
+    const r = await prepareBrandImage(new File(['<svg/>'], 'a.svg', { type: 'image/svg+xml' }), FAVICON_SPEC)
+    expect(r.ok).toBe(false)
+  })
+  it('accepts a big original (it is shrunk first) but still refuses one that stays over 512 KB', async () => {
+    const { prepareBrandImage, LOGO_SPEC } = await import('./logo')
+    const png = new Uint8Array(600 * 1024); png.set([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a])
+    const r = await prepareBrandImage(new File([png], 'big.png', { type: 'image/png' }), LOGO_SPEC)   // jsdom cannot shrink, so it stays big
+    expect(r).toMatchObject({ ok: false, message: expect.stringContaining('512 KB') })
+  })
+})

@@ -4,8 +4,8 @@ import { InfoTip } from '../components/InfoTip'
 import { OrphanCard } from '../products/OrphanCard'
 import { ErrorState, LoadingState } from '../components/StateViews'
 import { DATE_FORMAT_LABEL, isDateFormat, type DateFormat } from '../lib/format'
-import { logoUrl, useAppSettings, useRemoveLogo, useReplaceLogo, useSaveSettings, type AppSettings } from '../settings/api'
-import { LOGO_HELP, validateLogo } from '../settings/logo'
+import { logoUrl, useAppSettings, useRemoveFavicon, useRemoveLogo, useReplaceFavicon, useReplaceLogo, useSaveSettings, type AppSettings } from '../settings/api'
+import { FAVICON_HELP, FAVICON_SPEC, LOGO_HELP, LOGO_SPEC, prepareBrandImage } from '../settings/logo'
 
 /** What a setting changes. Shown next to every setting so nobody wonders whether old orders move. */
 function Scope({ kind }: { kind: 'new' | 'display' | 'both' }) {
@@ -20,13 +20,14 @@ function zones(current: string): string[] {
 
 const MARGIN_RE = /^\d{1,4}(\.\d{1,2})?$/
 
-interface Draft { business_name: string; currency_code: string; timezone: string; margin: string; date_format: DateFormat }
-const toDraft = (s: AppSettings): Draft => ({ business_name: s.business_name, currency_code: s.currency_code, timezone: s.timezone, margin: String(s.margin_percent), date_format: s.date_format })
+interface Draft { business_name: string; currency_code: string; timezone: string; margin: string; date_format: DateFormat; tab_title: string }
+const toDraft = (s: AppSettings): Draft => ({ business_name: s.business_name, currency_code: s.currency_code, timezone: s.timezone, margin: String(s.margin_percent), date_format: s.date_format, tab_title: s.tab_title ?? '' })
 
 function validate(d: Draft): Partial<Record<keyof Draft, string>> {
   const e: Partial<Record<keyof Draft, string>> = {}
   if (!d.business_name.trim()) e.business_name = 'Enter a name.'
   else if (d.business_name.trim().length > 120) e.business_name = 'Use 120 characters or fewer.'
+  if (d.tab_title.trim().length > 60) e.tab_title = 'Use 60 characters or fewer.'
   if (!/^[A-Z]{3}$/.test(d.currency_code.trim())) e.currency_code = 'Use a 3-letter currency code in capitals, e.g. LKR.'
   if (!d.timezone) e.timezone = 'Choose a time zone.'
   if (!MARGIN_RE.test(d.margin.trim()) || Number(d.margin) > 1000) e.margin = 'Enter a percentage from 0 to 1000 with at most 2 decimals, e.g. 30 or 12.5.'
@@ -47,7 +48,7 @@ function SettingsForm({ settings }: { settings: AppSettings }) {
     const e = validate(draft); setErrors(e)
     if (Object.keys(e).length) return
     try {
-      await save.mutateAsync({ business_name: draft.business_name.trim(), currency_code: draft.currency_code.trim(), timezone: draft.timezone, margin_percent: Number(draft.margin), date_format: draft.date_format })
+      await save.mutateAsync({ business_name: draft.business_name.trim(), currency_code: draft.currency_code.trim(), timezone: draft.timezone, margin_percent: Number(draft.margin), date_format: draft.date_format, tab_title: draft.tab_title.trim() || null })
       setSaved(true)
     } catch (x) { setFormError((x as Error).message) }   // the draft stays as typed
   }
@@ -64,6 +65,11 @@ function SettingsForm({ settings }: { settings: AppSettings }) {
           <div className="field__label"><label htmlFor="s-name">Business name</label><Scope kind="display" /></div>
           <input id="s-name" value={draft.business_name} maxLength={140} aria-invalid={bad('business_name')} aria-describedby={errors.business_name ? 'err-business_name' : undefined} onChange={(e) => set('business_name', e.target.value)} />
           {err('business_name')}
+        </div>
+        <div className="field">
+          <div className="field__label"><label htmlFor="s-tab">Browser tab title</label><Scope kind="display" /> <InfoTip label="About the tab title">The text on the browser tab and in bookmarks, including on the sign-in page. Leave it empty to use the business name.</InfoTip></div>
+          <input id="s-tab" value={draft.tab_title} maxLength={80} placeholder={draft.business_name} aria-invalid={bad('tab_title')} aria-describedby={errors.tab_title ? 'err-tab_title' : undefined} onChange={(e) => set('tab_title', e.target.value)} />
+          {err('tab_title')}
         </div>
         <div className="field">
           <div className="field__label"><label htmlFor="s-cur">Currency code</label><Scope kind="new" /> <InfoTip label="About the currency">Saved on each order when it is created, so orders already saved keep theirs. Changing it does not convert any price. Amounts are stored in hundredths ({settings.currency_minor_digits} decimal places) and that cannot be changed here.</InfoTip></div>
@@ -97,15 +103,26 @@ function SettingsForm({ settings }: { settings: AppSettings }) {
   )
 }
 
-function LogoCard({ settings }: { settings: AppSettings }) {
-  const replace = useReplaceLogo()
-  const remove = useRemoveLogo()
+type CardKind = 'logo' | 'favicon'
+const CARD = {
+  logo: { id: 'logo', title: 'Logo', noun: 'logo', help: LOGO_HELP, spec: LOGO_SPEC, where: 'Shown in the menu and on the sign-in page. Anyone who can open the sign-in page can see it, so use only your public logo.', after: 'It now shows in the menu and on the sign-in page.', reset: 'The default mark is shown again.' },
+  favicon: { id: 'favicon', title: 'Favicon', noun: 'icon', help: FAVICON_HELP, spec: FAVICON_SPEC, where: 'The small icon on the browser tab and in bookmarks, including on the sign-in page. Anyone who can open the sign-in page can see it.', after: 'Reload the page if the tab still shows the old icon.', reset: 'The default icon is shown again.' },
+} as const
+
+function ImageCard({ settings, kind }: { settings: AppSettings; kind: CardKind }) {
+  const c = CARD[kind]
+  const path = kind === 'logo' ? settings.logo_path : settings.favicon_path
+  const replaceLogo = useReplaceLogo(); const replaceIcon = useReplaceFavicon()
+  const removeLogo = useRemoveLogo(); const removeIcon = useRemoveFavicon()
+  const replace = kind === 'logo' ? replaceLogo : replaceIcon
+  const remove = kind === 'logo' ? removeLogo : removeIcon
   const input = useRef<HTMLInputElement>(null)
   const [file, setFile] = useState<File | null>(null)
   const [error, setError] = useState<string | null>(null)
   const [done, setDone] = useState<string | null>(null)
-  const current = logoUrl(settings.logo_path)
-  const busy = replace.isPending || remove.isPending
+  const [preparing, setPreparing] = useState(false)
+  const current = logoUrl(path)
+  const busy = replace.isPending || remove.isPending || preparing
 
   const preview = useMemo(() => (file ? URL.createObjectURL(file) : null), [file])
   useEffect(() => () => { if (preview) URL.revokeObjectURL(preview) }, [preview])
@@ -115,41 +132,43 @@ function LogoCard({ settings }: { settings: AppSettings }) {
   const pick = async (f: File | undefined) => {
     setError(null); setDone(null)
     if (!f) return clearPick()
-    const check = await validateLogo(f)
+    setPreparing(true)
+    const check = await prepareBrandImage(f, c.spec)   // checks the file, then shrinks it; what you see is what is uploaded
+    setPreparing(false)
     if (!check.ok) { clearPick(); setError(check.message); return }
-    setFile(f)
+    setFile(check.file)
   }
   const upload = async () => {
     if (!file) return
     setError(null); setDone(null)
-    try { await replace.mutateAsync({ file, previous: settings.logo_path }); clearPick(); setDone('Logo saved. It now shows in the menu and on the sign-in page.') }
+    try { await replace.mutateAsync({ file, previous: path }); clearPick(); setDone(`${c.title} saved. ${c.after}`) }
     catch (e) { setError((e as Error).message) }
   }
   const reset = async () => {
     setError(null); setDone(null)
-    try { await remove.mutateAsync(settings.logo_path); setDone('Logo removed. The default mark is shown again.') } catch (e) { setError((e as Error).message) }
+    try { await remove.mutateAsync(path); setDone(`${c.title} removed. ${c.reset}`) } catch (e) { setError((e as Error).message) }
   }
 
   return (
-    <section className="card" aria-labelledby="logo-title">
-      <h2 id="logo-title">Logo <Scope kind="display" /> <InfoTip label="About the logo">Shown in the menu and on the sign-in page. Anyone who can open the sign-in page can see it, so use only your public logo. {LOGO_HELP}</InfoTip></h2>
+    <section className="card" aria-labelledby={`${c.id}-title`}>
+      <h2 id={`${c.id}-title`}>{c.title} <Scope kind="display" /> <InfoTip label={`About the ${c.noun}`}>{c.where} {c.help}</InfoTip></h2>
       {error && <p role="alert" className="form-error">{error}</p>}
       <div className="logo-row">
         <div className="logo-preview" aria-live="polite">
-          {preview ? <img src={preview} alt="Preview of the new logo" />
-            : current ? <img src={current} alt={`Current logo of ${settings.business_name}`} />
+          {preview ? <img src={preview} alt={`Preview of the new ${c.noun}`} />
+            : current ? <img src={current} alt={`Current ${c.noun} of ${settings.business_name}`} />
             : <span className="nav__logo" aria-hidden="true">{(settings.business_name.trim()[0] ?? 'S').toUpperCase()}</span>}
-          <span className="muted">{preview ? 'Not saved yet' : current ? 'Current logo' : 'No logo uploaded'}</span>
+          <span className="muted">{preview ? 'Not saved yet' : current ? `Current ${c.noun}` : `No ${c.noun} uploaded`}</span>
         </div>
         <div className="stack">
           <div className="field">
-            <label htmlFor="logo-file">Choose an image</label>
-            <input ref={input} id="logo-file" type="file" accept="image/png,image/jpeg,image/webp" disabled={busy} onChange={(e) => void pick(e.target.files?.[0])} />
+            <label htmlFor={`${c.id}-file`}>Choose {kind === 'logo' ? 'a logo' : 'an icon'} image</label>
+            <input ref={input} id={`${c.id}-file`} type="file" accept="image/png,image/jpeg,image/webp" disabled={busy} onChange={(e) => void pick(e.target.files?.[0])} />
           </div>
           <div className="row-actions">
-            <button type="button" className="btn btn--primary" disabled={!file || busy} onClick={() => void upload()}><ImagePlus size={16} aria-hidden="true" />{replace.isPending ? 'Uploading…' : settings.logo_path ? 'Replace logo' : 'Upload logo'}</button>
+            <button type="button" className="btn btn--primary" disabled={!file || busy} onClick={() => void upload()}><ImagePlus size={16} aria-hidden="true" />{replace.isPending ? 'Uploading…' : preparing ? 'Shrinking…' : path ? `Replace ${c.noun}` : `Upload ${c.noun}`}</button>
             {file && <button type="button" className="btn" disabled={busy} onClick={clearPick}>Cancel</button>}
-            {settings.logo_path && !file && <button type="button" className="btn btn--soft-danger" disabled={busy} onClick={() => void reset()}><Trash2 size={16} aria-hidden="true" />{remove.isPending ? 'Removing…' : 'Remove logo'}</button>}
+            {path && !file && <button type="button" className="btn btn--soft-danger" disabled={busy} onClick={() => void reset()}><Trash2 size={16} aria-hidden="true" />{remove.isPending ? 'Removing…' : `Remove ${c.noun}`}</button>}
           </div>
         </div>
       </div>
@@ -168,7 +187,8 @@ export function SettingsPage() {
         : (
           <div className="stack">
             <SettingsForm settings={q.data} />
-            <LogoCard settings={q.data} />
+            <ImageCard settings={q.data} kind="logo" />
+            <ImageCard settings={q.data} kind="favicon" />
             <OrphanCard />
           </div>
         )}

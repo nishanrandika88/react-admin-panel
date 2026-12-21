@@ -522,3 +522,10 @@ Migration `20261221000400_order_contact_numbers.sql`.
 - The Orders list and its search are unchanged: they still match the order's main contact number.
 
 - **New customer form takes other numbers too.** They are listed on screen (checked for format, repeats and the limit of 5) and saved together with the customer by `create_customer()`: all or nothing. If a number belongs to another customer nothing is saved and the message names the owner; what was typed stays on screen.
+
+## Favicon and browser tab title (migration 20261221000600)
+
+- **Tab title** is a Settings field (`app_settings.tab_title`, 1-60 characters, empty means "use the business name"). **Favicon** is uploaded like the logo, into `favicon/` in the same public `branding` bucket; the path is checked in the database.
+- `public_branding()` now returns the icon and title too, so the sign-in page has them. It stays the only function anonymous visitors can run, and returns nothing else. `BrandingHead` (mounted once in `App`) sets `document.title` and the icon link; `index.html` and `public/favicon.svg` are the defaults before anything loads.
+- **Both pictures are shrunk in the browser before upload** (`compressImage` with options). Logo: longest side 512 px, WebP 85%. Favicon: centre-cropped square, 64 px, PNG (best browser support). The file type and content are checked on the original, then again on the shrunk file, so the 512 KB limit and the no-SVG rule still hold. If the browser cannot shrink, the original is used when it already fits.
+- The logo and favicon share one card and one set of upload/remove hooks.
