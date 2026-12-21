@@ -1,3 +1,5 @@
+import { useEffect, useState } from 'react'
+
 /** Hour (0-23) right now in the shop's time zone; falls back to the device clock. */
 export function hourIn(timezone: string, now: Date = new Date()): number {
   try {
@@ -25,4 +27,17 @@ export function attentionLine(c: { toStart: number; toDispatch: number; toComple
   if (parts.length === 0) return 'Nothing is waiting on you right now.'
   const list = parts.length === 1 ? parts[0]! : `${parts.slice(0, -1).join(', ')} and ${parts.at(-1)!}`
   return `You have ${list}.`
+}
+
+/** The hour in the shop's time zone, re-checked every 30 seconds and when the tab becomes visible again, so a page left open updates its greeting. */
+export function useHour(timezone: string): number {
+  const [hour, setHour] = useState(() => hourIn(timezone))
+  useEffect(() => {
+    const tick = () => setHour(hourIn(timezone))
+    tick()
+    const id = window.setInterval(tick, 30_000)
+    document.addEventListener('visibilitychange', tick)
+    return () => { window.clearInterval(id); document.removeEventListener('visibilitychange', tick) }
+  }, [timezone])
+  return hour
 }

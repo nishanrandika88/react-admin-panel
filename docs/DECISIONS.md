@@ -474,3 +474,13 @@ Migration `20261220000700_order_new_to_ready.sql`.
 
 - **Why.** "Mark as In progress" was an extra click that did nothing (no stock, payment or price effect), and staff could not tell what it meant.
 - **Now.** New -> Ready once every item is Done; Ready -> New to change items again. The Move this order on panel says what the next step is. The In progress status and its moves stay valid in the database, so orders already in that state can carry on, but the screen no longer offers it.
+
+## Dashboard redesigned around sales, fast movers and unfinished work
+
+Migration `20261221000100_dashboard_report.sql` (`dashboard_report(from, to, months)`, SECURITY INVOKER).
+
+- **What it shows.** Orders not completed (oldest first; hidden when none), then Sales for a chosen period (this month, last month, last 30 days, this year) with sales, estimated profit, items sold and orders against the period just before, a 12-month bar chart, and fast movers (artworks, colours, sizes, garments, print places). Then low stock for blank garments, packing items and prints. The recent-orders list and the orders-by-status cards are gone.
+- **Counting rules.** An order counts in the month of its order date unless cancelled. Sales = order total without the courier charge (passed on, not earned) minus recorded refunds. Items = non-cancelled lines.
+- **Profit is an estimate.** Cost = what the stock an order holds or used cost, at the average price paid on receipts (blank garments, print transfers, packing). Stock received without a cost counts as 0 and the card says how many units were not costed. Courier cost is not recorded, so it is left out of both sides.
+- **Staff do not see profit.** The function returns null profit unless the caller is an admin, matching the rule that staff do not see costs.
+- **Low prints.** Print transfers have no alert screen yet. A line is *short* when orders hold more than is in stock, and *low* when nothing is spare (or at/below an alert, if one exists for that key). `/inventory?kind=print` opens the prints list.

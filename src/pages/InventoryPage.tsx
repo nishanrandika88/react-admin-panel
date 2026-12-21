@@ -160,7 +160,7 @@ export function InventoryPage() {
   const [kind, setKind] = useState<Kind>(kindParam === 'blank' || kindParam === 'packing' ? kindParam : 'packing')
   const lowOnly = sp.get('low') === '1'
   const showAll = () => setSp((p) => { const n = new URLSearchParams(p); n.delete('low'); return n }, { replace: true })
-  const [showTransfers, setShowTransfers] = useState(false)
+  const [showTransfers, setShowTransfers] = useState(kindParam === 'print')
   const [prefill, setPrefill] = useState<StockKey>(blankKey('packing'))
   const [formKey, setFormKey] = useState(0)
 

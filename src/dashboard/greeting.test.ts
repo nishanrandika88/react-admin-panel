@@ -23,3 +23,18 @@ describe('dashboard greeting', () => {
     expect(attentionLine({ toStart: 0, toDispatch: 0, toComplete: 0, lowStock: 0 })).toBe('Nothing is waiting on you right now.')
   })
 })
+
+describe('useHour', () => {
+  it('moves on when the clock passes the hour while the page stays open', async () => {
+    const { renderHook, act } = await import('@testing-library/react')
+    const { useHour } = await import('./greeting')
+    const { vi } = await import('vitest')
+    vi.useFakeTimers({ toFake: ['setInterval', 'clearInterval', 'Date'] })
+    vi.setSystemTime(new Date('2026-12-21T05:50:00Z'))        // 11:20 in Colombo
+    const { result } = renderHook(() => useHour('Asia/Colombo'))
+    expect(result.current).toBe(11)
+    act(() => { vi.setSystemTime(new Date('2026-12-21T06:40:00Z')); vi.advanceTimersByTime(30_000) })
+    expect(result.current).toBe(12)
+    vi.useRealTimers()
+  })
+})
