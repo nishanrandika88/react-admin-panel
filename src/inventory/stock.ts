@@ -54,16 +54,9 @@ export function levelOf(onHand: number, alertAt: number | null): Level {
 
 export interface StockRow { r: Row; key: StockKey; label: string; stockKey: string; onHand: number; alertAt: number | null; level: Level }
 
-/** Every stock line of one kind with its level. Active packing items are listed even before they have any stock. */
+/** Every stock line of one kind with its level. A line appears once it has had stock received, for every kind alike. */
 export function stockRows(levels: Row[], alerts: Map<string, number>, kind: Kind, t: Tables): StockRow[] {
   const byKey = new Map<string, Row>(levels.filter((l) => l.kind === kind).map((l) => [String(l.stock_key), l]))
-  if (kind === 'packing') {
-    for (const p of t.packing_items ?? []) {
-      if (p.archived_at) continue
-      const k = stockKey({ ...blankKey('packing'), packing_item_id: String(p.id) })
-      if (!byKey.has(k)) byKey.set(k, { stock_key: k, kind: 'packing', packing_item_id: p.id, received: 0, adjusted: 0, used: 0, on_hand: 0 } as unknown as Row)
-    }
-  }
   return [...byKey.values()].map((r) => {
     const key = keyFromRow(r)
     const stockKeyText = String(r.stock_key)

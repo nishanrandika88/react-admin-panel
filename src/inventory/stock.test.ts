@@ -44,8 +44,7 @@ describe('stockRows / lowStockRows (shared by Inventory and the dashboard)', () 
     const short = stockRows([lvl('k1', 9), lvl('k2', -2)] as never, new Map([[key('k1'), 5]]), 'packing', tb)
     expect(lowStockRows(short).map((r) => [r.label, r.level])).toEqual([['Tag', 'short']])
   })
-  it('a packing item with no stock movements yet counts as 0 on hand, so it can be low', () => {
-    const rows = stockRows([], new Map([[key('k1'), 3]]), 'packing', tb)
-    expect(lowStockRows(rows).map((r) => r.label)).toEqual(['Bag'])
+  it('a packing item with no stock received yet is not listed, like garments and prints', () => {
+    expect(stockRows([], new Map([[key('k1'), 3]]), 'packing', tb)).toEqual([])
   })
 })

@@ -529,3 +529,7 @@ Migration `20261221000400_order_contact_numbers.sql`.
 - `public_branding()` now returns the icon and title too, so the sign-in page has them. It stays the only function anonymous visitors can run, and returns nothing else. `BrandingHead` (mounted once in `App`) sets `document.title` and the icon link; `index.html` and `public/favicon.svg` are the defaults before anything loads.
 - **Both pictures are shrunk in the browser before upload** (`compressImage` with options). Logo: longest side 512 px, WebP 85%. Favicon: centre-cropped square, 64 px, PNG (best browser support). The file type and content are checked on the original, then again on the shrunk file, so the 512 KB limit and the no-SVG rule still hold. If the browser cannot shrink, the original is used when it already fits.
 - The logo and favicon share one card and one set of upload/remove hooks.
+
+## Stock levels list only what has had stock
+
+- **Packing items now follow the same rule as garments and prints:** a line appears in Stock levels (and counts for the dashboard's Low stock) once stock has been received for it. Before, every active packing item was listed with 0 on hand. An item with no stock yet is still available in Receive stock and on orders.

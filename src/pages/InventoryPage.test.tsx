@@ -31,10 +31,11 @@ beforeEach(() => {
     sizes: [{ id: 'z1', variant_id: 'v1', label: 'M', archived_at: null }], colors: [{ id: 'c1', name: 'Sand', archived_at: null }],
     gsm_options: [{ id: 'g1', label: '190', archived_at: null }], fabrics: [{ id: 'f1', name: 'Cotton', archived_at: null }],
     print_types: [{ id: 'pt1', name: 'DTF', is_none: false, archived_at: null }], print_sizes: [{ id: 'ps1', print_type_id: 'pt1', name: 'A4', archived_at: null }],
-    packing_items: [{ id: 'k1', name: 'Bag', archived_at: null }, { id: 'k2', name: 'Tag', archived_at: null }],
+    packing_items: [{ id: 'k1', name: 'Bag', archived_at: null }, { id: 'k2', name: 'Tag', archived_at: null }, { id: 'k3', name: 'Cap', archived_at: null }],
     suppliers: [{ id: 's1', name: 'Supplier A', supplies_products: false, supplies_prints: false, supplies_packing: true, archived_at: null }, { id: 's2', name: 'Supplier B', supplies_products: true, supplies_prints: false, supplies_packing: false, archived_at: null }],
     stock_levels: [
       { stock_key: 'packing::::::::k1', kind: 'packing', packing_item_id: 'k1', received: '10', adjusted: '5', used: '12', on_hand: '3' },
+      { stock_key: 'packing::::::::k2', kind: 'packing', packing_item_id: 'k2', received: '4', adjusted: '0', used: '0', on_hand: '4' },
       { stock_key: 'blank:v1:c1:g1:f1:z1:::', kind: 'blank', product_id: 'p1', variant_id: 'v1', color_id: 'c1', gsm_id: 'g1', fabric_id: 'f1', size_id: 'z1', received: '2', adjusted: '0', used: '3', on_hand: '-1' },
     ],
     designs: [{ id: 'd1', code: 'D1', name: 'Design One', description: null, print_type_id: 'pt1', archived_at: null }],
@@ -60,13 +61,13 @@ describe('InventoryPage', () => {
     expect(screen.getByLabelText('Stock type')).toHaveValue('blank')
   })
 
-  it('lists packing stock with every active item (even with no stock), flags low stock, and shows how on hand adds up', async () => {
+  it('lists packing stock only for items that have had stock, flags low stock, and shows how on hand adds up', async () => {
     renderWithAuth(<InventoryPage />, staff(), '/inventory?kind=packing')
     const bag = (await screen.findByRole('rowheader', { name: 'Bag' })).closest('tr')!
     expect(bag).toHaveTextContent('10')           // received
     expect(bag).toHaveTextContent('12')           // used
     expect(within(bag).getByText('3').closest('td')).toHaveTextContent('Low')    // 3 <= alert 5
-    expect(screen.getByRole('rowheader', { name: 'Tag' }).closest('tr')).toHaveTextContent('0')   // no movements yet
+    expect(screen.queryByRole('rowheader', { name: 'Cap' })).not.toBeInTheDocument()   // no stock received yet, so not listed
   })
 
   it('opened from the dashboard (?kind=packing&low=1) it lists only short or low lines, and "Show all lines" restores the rest', async () => {
