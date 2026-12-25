@@ -126,14 +126,14 @@ describe('ReferenceDataPage', () => {
     expect(screen.getByText(/Receive stock/)).toBeInTheDocument()
   })
 
-  it('adding a size derives the product from the chosen product type', async () => {
+  it('a size is added on its own, not tied to a product type', async () => {
     renderWithAuth(<ReferenceDataPage />, admin())
     await openAudiences()
     await tab('Sizes')
-    await userEvent.selectOptions(await screen.findByLabelText('Type'), 'v1')
-    await userEvent.type(screen.getByLabelText('Size'), 'XL')
+    await userEvent.type(await screen.findByLabelText('Size'), 'XL')
+    expect(screen.queryByLabelText('Type')).not.toBeInTheDocument()
     await userEvent.click(screen.getByRole('button', { name: 'Add size' }))
-    await waitFor(() => expect(db.writes.at(-1)).toMatchObject({ table: 'sizes', values: { variant_id: 'v1', product_id: 'p1', label: 'XL' } }))
+    await waitFor(() => expect(db.writes.at(-1)).toMatchObject({ table: 'sizes', values: { label: 'XL' } }))
   })
 
   it('fabric composition: shows the total, blocks a bad sum, saves a valid one through the RPC', async () => {

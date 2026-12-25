@@ -18,14 +18,14 @@ beforeEach(async () => {
   staff = await addUser(db, { username: 'sam', email: 'sam@example.test' })
   const variant = await one<{ id: string; product_id: string }>("select id, product_id from public.product_variants where name='oversize'")
   const dtf = await idOf('print_types', 'name', 'DTF')
-  const a4 = (await one<{ id: string }>('select id from public.print_sizes where print_type_id=$1 and name=$2', [dtf, 'A4'])).id
+  const a4 = (await one<{ id: string }>("select id from public.print_sizes where name='A4'")).id
   const design = (await db.query<{ id: string }>("insert into public.designs (name, print_type_id) values ('Test Artwork', $1) returning id", [dtf])).rows[0]!.id
   R = {
     product: variant.product_id, variant: variant.id, white: await idOf('colors', 'name', 'White'), black: await idOf('colors', 'name', 'Black'),
     gsm190: await idOf('gsm_options', 'label', '190'), gsm220: await idOf('gsm_options', 'label', '220'), cotton: await idOf('fabrics', 'name', 'cotton'),
     S: await idOf('sizes', 'label', 'S'), M: await idOf('sizes', 'label', 'M'), L: await idOf('sizes', 'label', 'L'),
     dtf, a4, design, none: await idOf('print_types', 'name', 'no print'),
-    loc: (await one<{ id: string }>("select id from public.print_locations where print_size_id=$1 and name='left chest'", [a4])).id,
+    loc: await idOf('print_locations', 'name', 'left chest'),
     fadar: await idOf('courier_partners', 'name', 'FADAR'), domestic: await idOf('courier_lanes', 'name', 'domestic'), air: await idOf('courier_lanes', 'name', 'air'),
     colombo: await idOf('courier_categories', 'name', 'Colombo 1-15'), zip: await idOf('packing_items', 'name', 'ziplock bag'), tag: await idOf('packing_items', 'name', 'cloth tag'),
   }
@@ -44,7 +44,8 @@ const orderJson = (o: Row = {}) => ({
 })
 const itemJson = (o: Row = {}) => ({
   product_id: R.product, variant_id: R.variant, color_id: R.white, gsm_id: R.gsm190, fabric_id: R.cotton, size_id: R.S,
-  prints: [{ design_id: R.design, print_size_id: R.a4, print_location_id: R.loc }], design_source: 'custom', ...o,
+  prints: [{ design_id: R.design, print_size_id: R.a4, print_location_id: R.loc }], design_source: 'custom',
+  unit_price_minor: 200000, margin_type: 'amount', margin_value: 0, ...o,
 })
 const save = (user: string, order: unknown, items: unknown[]) => asUser(db, user, async () =>
   (await db.query<{ save_order: string }>('select public.save_order($1,$2::jsonb,$3::jsonb,$4) as save_order', [null, JSON.stringify(order), JSON.stringify(items), null])).rows[0]!.save_order)

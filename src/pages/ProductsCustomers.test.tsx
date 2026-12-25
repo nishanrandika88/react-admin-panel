@@ -234,7 +234,7 @@ describe('returning customer on the order form', () => {
     vi.spyOn(api, 'useCustomerByPhone').mockImplementation((phone: string) => ({ data: phone.replace(/\D/g, '').length >= 9 ? { id: 'c1', display_id: 'CUS-000001', name: 'Saved Name', phone: '0771234567', address: 'Saved Address' } : null }) as never)
     render(
       <QueryClientProvider client={new QueryClient()}>
-        <OrderForm recognizeCustomers mode="create" defaults={blankOrder('2026-12-19')} tables={{}} currency={{ code: 'LKR', digits: 2 }} marginPercent={30} today="2026-12-19" onSubmit={async () => {}} onCancel={() => {}} />
+        <OrderForm recognizeCustomers mode="create" defaults={blankOrder('2026-12-19')} tables={{}} currency={{ code: 'LKR', digits: 2 }} orderMarginPercent={0} pricing={{ costs: new Map(), products: [], margin: { type: 'percent', value: 30 } }} today="2026-12-19" onSubmit={async () => {}} onCancel={() => {}} />
       </QueryClientProvider>,
     )
     expect(screen.queryByText(/Returning customer/)).not.toBeInTheDocument()

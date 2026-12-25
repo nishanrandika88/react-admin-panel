@@ -128,6 +128,19 @@ What was built differs from the proposal because the owner's field list is simpl
 - `public_branding()` (SECURITY DEFINER, executable by anon): returns only `business_name` and `logo_path`.
 - `dashboard_counts()` (SECURITY INVOKER, authenticated): jsonb of order counts by status.
 
+### Products and per-item pricing (`20261225000100_independent_sizes_locations.sql`, `20261225000200_product_pricing.sql`) — amends the order pricing sections above
+- `sizes` and `print_locations` are shared lists (no product type / print size parent); any size goes with any type, any print size with any location.
+- `app_settings` adds `margin_type` (`percent`/`amount`) and `margin_amount_minor`.
+- `catalog_products`: saved end products (`product_id, variant_id, color_id, gsm_id, fabric_id, size_id, prints, packing, price_minor, margin_type, margin_value, image_path, match_key, archived_at`). `match_key` = garment + each print's size and location (artwork and packing excluded), unique while live. Staff read; admins write; `save_item_as_product()` lets staff add one from an order item. Pictures: `product-images/catalog/`.
+- `component_cost()` / `component_costs()`: average purchase cost from stock receipts (blank garment, transfer per print size, packing). A missing cost is never guessed.
+- `order_items` adds `unit_price_minor, margin_type, margin_value, cost_minor, catalog_product_id`. `price_minor = unit_price_minor + margin`. An empty price defaults to the product's price, else the cost. The `tshirt_/print_/packaging_` price and manual columns are no longer written for new or repriced items; `tshirt_prices` and `print_prices` are no longer used for pricing.
+- New orders have `margin_percent = 0` (the margin is in each item); older orders keep their order-level margin. Extra packing is charged at average purchase cost (`20261225000300_extra_packing_cost.sql`); a typed `extra_packing_manual_minor` (including 0) replaces the total and needs no reason. `packing_items.unit_price_minor` is no longer used.
+
+### Typed totals and order discount (`20261225000500_final_price_and_discount.sql`)
+
+- `catalog_products.final_price_minor`, `order_items.final_price_minor` (nullable): a typed selling price, kept exactly; the margin is derived from it (percent to 2 decimals, or an amount when the cost is 0 or the percent would exceed 1000). Null = cost plus margin. A final price below cost is rejected.
+- `orders.discount_type` (`amount`/`percent`), `discount_value` (minor units, or percent up to 100), `discount_minor` (trigger-set). The base is items + extra packing (+ the legacy order margin), the discount is capped at it, and the courier charge is never discounted. It cannot change after dispatch. `order_total = items_total + extra_packing + margin - discount + courier_charge`.
+
 ## Implemented so far (Phase 1, migrations `20261212000100_core_auth.sql`, `20261212000200_audit.sql`)
 
 `profiles`, `app_settings`, `audit_log`; helpers `is_active_user()`, `is_admin()`, `current_app_role()` (renamed from `current_role()`, a reserved word); trigger `guard_profile_update` (id/username immutable; last active admin cannot be demoted or deactivated); service-role-only RPCs `admin_create_profile`, `admin_update_profile`, `resolve_account_email`. Clients may only `SELECT profiles` and `UPDATE profiles(display_name)` for their own row (column-level grant plus RLS). Phase 2 adds the catalog tables described above; Phase 4 adds orders. Tables not listed are still design only.

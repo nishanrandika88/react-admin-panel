@@ -33,7 +33,7 @@ function NewDesign({ printTypes, source: initial, onDone }: { printTypes: Row[];
   const submit = async (e: FormEvent) => {
     e.preventDefault(); setError(null)
     if (!name.trim()) return setError('Enter a name for the artwork.')
-    if (!tech) return setError('Choose how it is printed. Prints are bought and priced per technique and size.')
+    if (!tech) return setError('Choose how it is printed. Prints are stocked per artwork and size.')
     try { await write.mutateAsync({ op: 'insert', table: 'designs', values: { name: name.trim(), description: desc.trim() || null, print_type_id: tech, source, customer_id: source === 'custom' && customer ? customer : null } }); onDone() }
     catch (err) { setError((err as Error).message) }
   }

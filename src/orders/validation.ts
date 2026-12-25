@@ -1,5 +1,6 @@
 import { z } from 'zod'
-import { quoteCourier, quoteExtras, quoteItem, courierKey, priceKey, type Tables } from './quote'
+import { defaultMargin, discountMinor, itemMargin, linkedProduct, matchProduct, NO_PRICING, quoteCourier, quoteExtras, courierKey, type PricingContext, type Tables } from './quote'
+import type { MarginType } from '../pricing/pricing'
 import { parseMoney } from './totals'
 
 /** Contact numbers: optional +, then digits with spaces, dashes or brackets; 7-15 digits. Same rule as the DB check. */
@@ -14,13 +15,10 @@ export interface ContactLine { phone: string; label: string }
 export const MAX_EXTRA_CONTACTS = 4
 export interface PackingLine { packing_item_id: string; quantity: string }
 export interface PrintLine { design_id: string; print_size_id: string; print_location_id: string; /** which artwork list this line picks from; worked out from the chosen artwork when absent */ art_source?: 'in_house' | 'custom' }
-export interface ItemSnapshot { key: string; tshirt: number; print: number; packaging: number }
 export interface ItemFormValues {
   id?: string
   /** Saved items are cancelled, never deleted: ticked in the form, applied on save. */
   cancel?: boolean
-  /** The prices saved with this item; kept as long as what decides the price is unchanged. */
-  snapshot?: ItemSnapshot
   category_id: string
   product_id: string
   variant_id: string
@@ -34,10 +32,20 @@ export interface ItemFormValues {
   /** use a ready-made piece (a returned printed shirt) instead of a blank shirt and new prints */
   use_ready_made?: boolean
   packing: PackingLine[]
-  tshirt_manual: string
-  print_manual: string
-  packaging_manual: string
-  manual_reason: string
+  /** the single item price, before margin, as typed */
+  /** the item cost */
+  price: string
+  /** a typed item total; null = cost + margin */
+  final: string | null
+  /** true once someone typed a price: it is then never replaced by a calculated one */
+  price_touched: boolean
+  /** null = the default margin (the loaded product's, otherwise Settings) */
+  margin: string | null
+  margin_type: MarginType | ''
+  /** set while the item is loaded from the product catalogue */
+  catalog_product_id: string
+  /** save this configuration as a product when the order is saved (only when nothing matches it) */
+  save_as_product: boolean
   design_source: 'custom' | 'in_store'
   design_option: string
   design_id: string
@@ -60,8 +68,10 @@ export interface OrderFormValues {
   courier_reason: string
   /** packing used once per order (e.g. courier bag) */
   extra_packing: PackingLine[]
-  extra_packing_manual: string
-  extra_packing_reason: string
+  /** typed extra packing price; null = the sum of the chosen items */
+  extra_packing_manual: string | null
+  discount_type: 'percent' | 'amount'
+  discount: string
   items: ItemFormValues[]
 }
 
@@ -77,6 +87,9 @@ export interface SchemaContext {
   courierSaved?: { key: string; charge: number }
   /** saved extra-packing total for an unchanged extras section */
   extrasSaved?: { key: string; total: number }
+  pricing?: PricingContext
+  /** > 0 for an order saved with a margin on the order: items have none of their own */
+  orderMarginPercent?: number
 }
 
 export const MSG = {
@@ -85,19 +98,20 @@ export const MSG = {
   phone: 'Enter a valid contact number (7 to 15 digits, e.g. +94 71 234 5678).',
   date: 'Enter a valid date that is not in the future.',
   items: 'Add at least one item.',
-  manual: 'Enter a manual price (0 or more).',
-  reason: 'Enter a reason for the manual price.',
+  price: 'Enter the item cost (0 or more).',
+  total: 'Enter the item total (0 or more).',
 } as const
 
 export function makeOrderSchema(ctx: SchemaContext) {
   const text = (msg: string, max: number) => z.string().trim().min(1, msg).max(max, `Use ${max} characters or fewer.`)
   const s = z.string()
   const item = z.object({
-    id: s.optional(), cancel: z.boolean().optional(), snapshot: z.any().optional(),
+    id: s.optional(), cancel: z.boolean().optional(),
     category_id: s, product_id: s, variant_id: s, color_id: s, gsm_id: s, fabric_id: s, importer_id: s, size_id: s,
     prints: z.array(z.object({ design_id: s, print_size_id: s, print_location_id: s, art_source: z.enum(['in_house', 'custom']).optional() })),
     packing: z.array(z.object({ packing_item_id: s, quantity: s })),
-    tshirt_manual: s, print_manual: s, packaging_manual: s, manual_reason: s.max(300, 'Use 300 characters or fewer.'),
+    price: s, final: s.nullable(), price_touched: z.boolean(), margin: s.nullable(), margin_type: z.enum(['', 'percent', 'amount']),
+    catalog_product_id: s, save_as_product: z.boolean(), use_ready_made: z.boolean().optional(),
     design_source: z.enum(['custom', 'in_store']),
     design_option: z.string().trim().max(120, 'Use 120 characters or fewer.'),
     design_id: z.string().trim().max(60, 'Use 60 characters or fewer.'),
@@ -126,16 +140,14 @@ export function makeOrderSchema(ctx: SchemaContext) {
       seen.add(p.packing_item_id)
       if (!/^\d{1,4}$/.test(p.quantity) || Number(p.quantity) < 1 || Number(p.quantity) > 1000) c.addIssue({ code: 'custom', path: ['packing', i, 'quantity'], message: 'Enter a whole number from 1 to 1000.' })
     })
-    for (const k of ['tshirt_manual', 'print_manual', 'packaging_manual'] as const) {
-      if (v[k].trim() !== '' && parseMoney(v[k], ctx.minorDigits) === null) bad(k, 'Enter a price of 0 or more, e.g. 2500.00.')
+    if (parseMoney(v.price, ctx.minorDigits) === null) bad('price', MSG.price)
+    if (!(ctx.orderMarginPercent ?? 0) && v.final !== null) {
+      const total = parseMoney(v.final, ctx.minorDigits), cost = parseMoney(v.price, ctx.minorDigits)
+      if (total === null) bad('final', MSG.total)
+      else if (cost !== null && total < cost) bad('final', 'The item total is below the item cost.')
+    } else if (!(ctx.orderMarginPercent ?? 0) && itemMargin(v as ItemFormValues, ctx.pricing ?? NO_PRICING, ctx.minorDigits) === null) {
+      bad('margin', 'Enter a percentage from 0 to 1000, or an amount of 0 or more.')
     }
-    if (c.issues?.length) return
-    // prices: a missing catalog price must be covered by a manual price and a reason
-    const q = quoteItem(v as ItemFormValues, ctx.tables, ctx.minorDigits)
-    if (q.tshirt.state === 'missing') bad('tshirt_manual', `${q.tshirt.message ?? ''} ${MSG.manual}`.trim())
-    if (q.print.state === 'missing') bad('print_manual', `${q.print.message ?? ''} ${MSG.manual}`.trim())
-    if (q.packaging.state === 'missing') bad('packaging_manual', `${q.packaging.message ?? ''} ${MSG.manual}`.trim())
-    if (q.needsReason && v.manual_reason.trim() === '') bad('manual_reason', MSG.reason)
   })
   return z.object({
     ordered_date: s,
@@ -147,7 +159,8 @@ export function makeOrderSchema(ctx: SchemaContext) {
     tracking_number: z.string().trim().max(80, 'Use 80 characters or fewer.'),
     note: z.string().trim().max(1000, 'Use 1000 characters or fewer.'),
     courier_partner_id: s, courier_lane_id: s, courier_category_id: s, weight_kg: s, courier_override: s, courier_reason: s.max(300, 'Use 300 characters or fewer.'),
-    extra_packing: z.array(z.object({ packing_item_id: s, quantity: s })), extra_packing_manual: s, extra_packing_reason: s.max(300, 'Use 300 characters or fewer.'),
+    extra_packing: z.array(z.object({ packing_item_id: s, quantity: s })), extra_packing_manual: s.nullable(),
+    discount_type: z.enum(['percent', 'amount']), discount: s,
     items: z.array(item),
   }).superRefine((v, c) => {
     if (!ctx.editing && !(/^\d{4}-\d{2}-\d{2}$/.test(v.ordered_date) && !Number.isNaN(Date.parse(v.ordered_date)) && v.ordered_date <= ctx.today))
@@ -170,12 +183,14 @@ export function makeOrderSchema(ctx: SchemaContext) {
       seen.add(p.packing_item_id)
       if (!/^\d{1,4}$/.test(p.quantity) || Number(p.quantity) < 1 || Number(p.quantity) > 1000) { extraBad = true; c.addIssue({ code: 'custom', path: ['extra_packing', i, 'quantity'], message: 'Enter a whole number from 1 to 1000.' }) }
     })
-    if (v.extra_packing_manual.trim() !== '' && parseMoney(v.extra_packing_manual, ctx.minorDigits) === null) c.addIssue({ code: 'custom', path: ['extra_packing_manual'], message: 'Enter a price of 0 or more, e.g. 250.00.' })
+    const typed = v.extra_packing_manual?.trim() ?? ''
+    if (typed !== '' && parseMoney(typed, ctx.minorDigits) === null) c.addIssue({ code: 'custom', path: ['extra_packing_manual'], message: 'Enter a price of 0 or more, e.g. 250.00.' })
     else if (!extraBad) {
-      const eq = quoteExtras(v.extra_packing, v.extra_packing_manual, ctx.tables, ctx.minorDigits, ctx.extrasSaved)
-      if (eq.part.state === 'missing') c.addIssue({ code: 'custom', path: ['extra_packing_manual'], message: `${eq.part.message ?? ''} ${MSG.manual}`.trim() })
-      if (eq.part.state === 'manual' && v.extra_packing_reason.trim() === '') c.addIssue({ code: 'custom', path: ['extra_packing_reason'], message: MSG.reason })
+      const eq = quoteExtras(v.extra_packing, v.extra_packing_manual, ctx.tables, (ctx.pricing ?? NO_PRICING).costs, ctx.minorDigits, ctx.extrasSaved)
+      if (eq.total === null) c.addIssue({ code: 'custom', path: ['extra_packing_manual'], message: `${eq.missing ?? ''} Type the extra packing price.`.trim() })
     }
+    if (discountMinor(Number.MAX_SAFE_INTEGER, v.discount_type, v.discount, ctx.minorDigits) === null)
+      c.addIssue({ code: 'custom', path: ['discount'], message: v.discount_type === 'percent' ? 'Enter a percentage from 0 to 100.' : 'Enter an amount of 0 or more.' })
     const cq = quoteCourier({ partner: v.courier_partner_id, lane: v.courier_lane_id, category: v.courier_category_id, weight: v.weight_kg, override: v.courier_override, reason: v.courier_reason },
       ctx.tables, ctx.minorDigits, ctx.courierSaved)
     if (cq.status !== 'ok') {
@@ -188,7 +203,8 @@ export function makeOrderSchema(ctx: SchemaContext) {
 }
 
 /** Form values -> the jsonb that save_order() takes. Prices become integer minor units; the server prices everything itself. */
-export function toSavePayload(v: OrderFormValues, minorDigits: number, tables: Tables, opts: { editing: boolean; legacy?: boolean }) {
+export function toSavePayload(v: OrderFormValues, minorDigits: number, tables: Tables, opts: { editing: boolean; legacy?: boolean; pricing?: PricingContext }) {
+  const pricing = opts.pricing ?? NO_PRICING
   const m = (x: string) => (x.trim() === '' ? null : parseMoney(x, minorDigits))
   const order: Record<string, unknown> = {
     customer_name: v.customer_name.trim(), contact_number: v.contact_number.trim(), address: v.address.trim(), payment_type: v.payment_type,
@@ -199,31 +215,31 @@ export function toSavePayload(v: OrderFormValues, minorDigits: number, tables: T
     courier_reason: v.courier_override.trim() === '' ? null : v.courier_reason.trim() || null,
   }
   if (!opts.legacy) {
-    const eq = quoteExtras(v.extra_packing, v.extra_packing_manual, tables, minorDigits)
     order.extra_packing = v.extra_packing.filter((p) => p.packing_item_id).map((p) => ({ packing_item_id: p.packing_item_id, quantity: Number(p.quantity) }))
-    order.extra_packing_manual_minor = eq.part.state === 'manual' || (eq.part.state === 'saved' && v.extra_packing_manual.trim() !== '') ? m(v.extra_packing_manual) : null
-    order.extra_packing_reason = order.extra_packing_manual_minor === null ? null : v.extra_packing_reason.trim() || null
+    order.extra_packing_manual_minor = m(v.extra_packing_manual ?? '')
+    const off = v.discount.trim() === '' ? null : v.discount_type === 'percent' ? Number(v.discount) : parseMoney(v.discount, minorDigits)
+    order.discount_type = off === null ? null : v.discount_type
+    order.discount_value = off
   }
   if (!opts.editing) order.ordered_date = v.ordered_date
   if (opts.legacy) return { order, items: [] as unknown[] }
   const items = v.items.map((i) => {
     if (i.cancel && i.id) return { id: i.id, cancel: true }
-    // a manual amount is only sent for a part that really has no catalog price (or is unchanged from what was saved)
-    const q = quoteItem(i, tables, minorDigits)
-    const manual = (state: string, raw: string) => (state === 'manual' || state === 'saved' ? m(raw) : null)
-    const usesManual = [q.tshirt.state, q.print.state, q.packaging.state].some((x) => x === 'manual' || (x === 'saved' && i.manual_reason.trim() !== ''))
+    const total = i.final === null ? null : parseMoney(i.final, minorDigits)
+    const margin = total === null ? itemMargin(i, pricing, minorDigits) : { type: i.margin_type || defaultMargin(i, pricing).type, value: null }
     return {
-      ...(i.id ? { id: i.id } : {}), ...(i.cancel ? { cancel: true } : {}), 
+      ...(i.id ? { id: i.id } : {}), ...(i.cancel ? { cancel: true } : {}),
       category_id: i.category_id || null, product_id: i.product_id, variant_id: i.variant_id, color_id: i.color_id, gsm_id: i.gsm_id, fabric_id: i.fabric_id,
       importer_id: i.importer_id || null, size_id: i.size_id,
       prints: i.prints.map((p) => ({ design_id: p.design_id, print_size_id: p.print_size_id, print_location_id: p.print_location_id })),
       use_ready_made: !!i.use_ready_made && i.prints.length > 0,
       packing: i.packing.filter((p) => p.packing_item_id).map((p) => ({ packing_item_id: p.packing_item_id, quantity: Number(p.quantity) })),
-      tshirt_manual_minor: manual(q.tshirt.state, i.tshirt_manual), print_manual_minor: manual(q.print.state, i.print_manual),
-      packaging_manual_minor: manual(q.packaging.state, i.packaging_manual), manual_reason: usesManual ? i.manual_reason.trim() || null : null,
+      unit_price_minor: m(i.price), final_price_minor: total, margin_type: margin?.type ?? null, margin_value: margin?.value ?? null,
+      catalog_product_id: linkedProduct(i, pricing.products)?.id ?? null,
+      save_as_product: i.save_as_product && !matchProduct(i, pricing.products),
       design_source: i.prints.length === 0 ? i.design_source : i.prints.some((p) => tables.designs?.find((d) => d.id === p.design_id)?.source === 'custom') ? 'custom' : 'in_store', design_option: i.design_option.trim() || null, design_id: i.design_id.trim() || null,
     }
   })
   return { order, items }
 }
-export { courierKey, priceKey }
+export { courierKey }

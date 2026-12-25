@@ -24,7 +24,7 @@ beforeEach(async () => {
   R = {
     variant: variant.id, white: await id('colors', 'name', 'White'), gsm190: await id('gsm_options', 'label', '190'), cotton: await id('fabrics', 'name', 'cotton'),
     S: await id('sizes', 'label', 'S'), M: await id('sizes', 'label', 'M'), zip: await id('packing_items', 'name', 'ziplock bag'), design,
-    a4: (await one<{ id: string }>('select id from public.print_sizes where print_type_id=$1 and name=$2', [dtf, 'A4'])).id,
+    a4: (await one<{ id: string }>("select id from public.print_sizes where name='A4'")).id,
     supplier: await id('suppliers', 'name', 'ceylonwholesaler'),
   }
 })

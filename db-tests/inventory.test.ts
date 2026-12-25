@@ -24,12 +24,12 @@ beforeEach(async () => {
   staff = await addUser(db, { username: 'sam', email: 'sam@example.test' })
   const variant = await one<{ id: string; product_id: string }>("select id, product_id from public.product_variants where name='oversize'")
   const dtf = await idOf('print_types', 'name', 'DTF')
-  const a4 = (await one<{ id: string }>('select id from public.print_sizes where print_type_id=$1 and name=$2', [dtf, 'A4'])).id
+  const a4 = (await one<{ id: string }>("select id from public.print_sizes where name='A4'")).id
   const design = (await db.query<{ id: string }>("insert into public.designs (name, print_type_id) values ('Test Artwork', $1) returning id", [dtf])).rows[0]!.id
   R = {
     product: variant.product_id, variant: variant.id, white: await idOf('colors', 'name', 'White'), gsm190: await idOf('gsm_options', 'label', '190'),
     cotton: await idOf('fabrics', 'name', 'cotton'), S: await idOf('sizes', 'label', 'S'), dtf, a4, design, none: await idOf('print_types', 'name', 'no print'),
-    loc: (await one<{ id: string }>("select id from public.print_locations where print_size_id=$1 and name='left chest'", [a4])).id,
+    loc: await idOf('print_locations', 'name', 'left chest'),
     fadar: await idOf('courier_partners', 'name', 'FADAR'), domestic: await idOf('courier_lanes', 'name', 'domestic'), colombo: await idOf('courier_categories', 'name', 'Colombo 1-15'),
     zip: await idOf('packing_items', 'name', 'ziplock bag'), tag: await idOf('packing_items', 'name', 'cloth tag'), cbag: await idOf('packing_items', 'name', 'courier bag'),
     sup: await idOf('suppliers', 'name', 'ceylonwholesaler'),
@@ -37,11 +37,17 @@ beforeEach(async () => {
   await db.query('insert into public.tshirt_prices (product_id,variant_id,color_id,gsm_id,fabric_id,size_id,price_minor) values ($1,$2,$3,$4,$5,$6,150000)',
     [R.product, R.variant, R.white, R.gsm190, R.cotton, R.S])
   await db.query('insert into public.print_prices (print_type_id,print_size_id,price_minor) values ($1,$2,50000)', [R.dtf, R.a4])
-  await db.query('update public.packing_items set unit_price_minor=2000 where id in ($1,$2)', [R.zip, R.cbag])
   // order-level packing used by the extras tests: one priced, one without a price (courier bag is the seeded per-order item)
-  R.obag = (await one<{ id: string }>("insert into public.packing_items (name, per_order, unit_price_minor) values ('test order bag', true, 2000) returning id")).id
+  R.obag = (await one<{ id: string }>("insert into public.packing_items (name, per_order) values ('test order bag', true) returning id")).id
   R.otag = (await one<{ id: string }>("insert into public.packing_items (name, per_order) values ('test order label', true) returning id")).id
+  await paid(R.zip!, 2000); await paid(R.cbag!, 2000); await paid(R.obag, 2000)      // purchase cost: what extra packing is charged at
 })
+
+/** records what was paid for a packing item, leaving the count in stock as it was */
+async function paid(item: string, cost: number) {
+  await db.query("insert into public.stock_movements (kind,movement_type,quantity,unit_cost_minor,packing_item_id) values ('packing','receipt',1,$1,$2)", [cost, item])
+  await db.query("insert into public.stock_movements (kind,movement_type,quantity,reason,packing_item_id) values ('packing','adjustment',-1,'test',$1)", [item])
+}
 
 const blank = (o: Row = {}) => ({ kind: 'blank', product_id: R.product, variant_id: R.variant, color_id: R.white, gsm_id: R.gsm190, fabric_id: R.cotton, size_id: R.S, ...o })
 const print = (o: Row = {}) => ({ kind: 'print', print_type_id: R.dtf, print_size_id: R.a4, ...o })
@@ -62,7 +68,8 @@ const level = async (key: Row) => {
 const order = (o: Row = {}) => ({ customer_name: 'Test Customer', address: '1 Placeholder Rd', contact_number: '+94 71 234 5678', payment_type: 'paid',
   courier_partner_id: R.fadar, courier_lane_id: R.domestic, courier_category_id: R.colombo, weight_kg: 1, ...o })
 const item = (o: Row = {}) => ({ product_id: R.product, variant_id: R.variant, color_id: R.white, gsm_id: R.gsm190, fabric_id: R.cotton, size_id: R.S,
-  prints: [{ design_id: R.design, print_size_id: R.a4, print_location_id: R.loc }], design_source: 'custom', ...o })
+  prints: [{ design_id: R.design, print_size_id: R.a4, print_location_id: R.loc }], design_source: 'custom',
+  unit_price_minor: 200000, margin_type: 'amount', margin_value: 0, ...o })
 async function save(user: string, o: unknown, items: unknown[], orderId: string | null = null) {
   return asUser(db, user, async () =>
     (await db.query<{ save_order: string }>('select public.save_order($1,$2::jsonb,$3::jsonb,null) as save_order', [orderId, JSON.stringify(o), JSON.stringify(items)])).rows[0]!.save_order)
@@ -71,7 +78,7 @@ const row = async (id: string) => (await db.query<Row>('select * from public.ord
 
 describe('stock ledger', () => {
   it('moves the packing counts typed earlier into opening-stock adjustments', async () => {
-    const r = await db.query<Row>("select p.name, sum(m.quantity) q from public.stock_movements m join public.packing_items p on p.id=m.packing_item_id group by p.name order by p.name")
+    const r = await db.query<Row>("select p.name, sum(m.quantity) q from public.stock_movements m join public.packing_items p on p.id=m.packing_item_id where coalesce(m.reason,'') <> 'test' and m.movement_type='adjustment' group by p.name order by p.name")
     expect(Object.fromEntries(r.rows.map((x) => [x.name, n(x.q)]))).toEqual({ 'cloth tag': 2, 'courier bag': 20, 'tag code': 10, 'ziplock bag': 50 })
     await fails(db.query('select stock_qty from public.packing_items'), /stock_qty/)
   })
@@ -81,7 +88,7 @@ describe('stock ledger', () => {
     await move(staff, 'receipt', packing(), 100, { unit_cost_minor: 150 })
     expect(n((await level(blank()))!.on_hand)).toBe(15)
     expect(n((await level(packing()))!.on_hand)).toBe(150)         // 50 opening + 100
-    expect(n((await level(packing()))!.received)).toBe(100)
+    expect(n((await level(packing()))!.received)).toBe(101)          // and the 1 the setup records as a purchase cost
   })
   it('the same item bought again is one stock line, not a duplicate', async () => {
     await move(staff, 'receipt', packing(), 10, { supplier_id: R.sup, unit_cost_minor: 100 })
@@ -149,7 +156,7 @@ describe('orders use stock', () => {
   it('an order sets aside 1 blank shirt per line, 1 print per print (per artwork + size) and its packing; dispatch uses them up; cancelling gives them back', async () => {
     await move(staff, 'receipt', blank(), 10)
     await db.query("insert into public.transfer_movements (design_id, print_size_id, movement_type, quantity, moved_on) values ($1,$2,'receipt',10,current_date)", [R.design, R.a4])
-    const back = (await one<{ id: string }>("select id from public.print_locations where print_size_id=$1 and name='back'", [R.a4])).id
+    const back = await idOf('print_locations', 'name', 'back')
     const two = [{ design_id: R.design, print_size_id: R.a4, print_location_id: R.loc }, { design_id: R.design, print_size_id: R.a4, print_location_id: back }]
     const id = await save(staff, order({ extra_packing: [{ packing_item_id: R.cbag, quantity: 1 }] }),
       [item({ prints: two, packing: [{ packing_item_id: R.zip, quantity: 2 }] }), item({ packing: [{ packing_item_id: R.zip, quantity: 1 }] })])
@@ -188,31 +195,31 @@ describe('orders use stock', () => {
 })
 
 describe('extra packing on the order', () => {
-  it('is priced, snapshotted, added to the total, and not part of what the margin applies to', async () => {
+  it('is priced, snapshotted, added to the total, and no order-level margin is added', async () => {
     const id = await save(staff, order({ extra_packing: [{ packing_item_id: R.cbag, quantity: 2 }] }), [item()])
     const o = await row(id)
     expect(n(o.extra_packing_minor)).toBe(4000)
     expect(o.extra_packing[0]).toMatchObject({ name: 'courier bag', quantity: 2, unit_price_minor: 2000 })
-    expect(n(o.margin_minor)).toBe(Math.floor(200000 * 0.3))                  // margin on item prices only
-    expect(n(o.order_total_minor)).toBe(200000 + 4000 + n(o.margin_minor) + 40000)
+    expect(n(o.margin_minor)).toBe(0)                                         // margin is inside each item price
+    expect(n(o.order_total_minor)).toBe(200000 + 4000 + 40000)
   })
-  it('later price changes do not change a saved order; editing keeps old lines and reprices new ones', async () => {
+  it('later cost changes do not change a saved order; editing keeps old lines and prices new ones at today\'s cost', async () => {
     const id = await save(staff, order({ extra_packing: [{ packing_item_id: R.cbag, quantity: 1 }] }), [item()])
-    await db.query('update public.packing_items set unit_price_minor=9999 where id=$1', [R.cbag])
+    await db.query('update public.stock_movements set unit_cost_minor=9999 where packing_item_id=$1', [R.cbag])
     expect(n((await row(id)).extra_packing_minor)).toBe(2000)
     await save(staff, order({ extra_packing: [{ packing_item_id: R.cbag, quantity: 1 }, { packing_item_id: R.obag, quantity: 1 }] }), [], id)
-    expect(n((await row(id)).extra_packing_minor)).toBe(2000 + 2000)          // old line keeps 2000, new line at its current price
+    expect(n((await row(id)).extra_packing_minor)).toBe(2000 + 2000)          // old line keeps 2000, new line at its cost
     await save(staff, order(), [], id)
     const o = await row(id)
     expect(n(o.extra_packing_minor)).toBe(0)
     expect(n(o.order_total_minor)).toBe(n(o.items_total_minor) + n(o.margin_minor) + n(o.courier_charge_minor))
   })
-  it('an unpriced packing item needs a manual price and a reason; never guessed', async () => {
-    await fails(save(staff, order({ extra_packing: [{ packing_item_id: R.otag, quantity: 1 }] }), [item()]), /No price is set/)
-    await fails(save(staff, order({ extra_packing: [{ packing_item_id: R.otag, quantity: 1 }], extra_packing_manual_minor: 500 }), [item()]), /reason/)
-    const id = await save(staff, order({ extra_packing: [{ packing_item_id: R.otag, quantity: 1 }], extra_packing_manual_minor: 500, extra_packing_reason: 'Quoted' }), [item()])
+  it('an unpriced packing item needs a typed total; never guessed', async () => {
+    await fails(save(staff, order({ extra_packing: [{ packing_item_id: R.otag, quantity: 1 }] }), [item()]), /No purchase cost is recorded for: test order label/)
+    const id = await save(staff, order({ extra_packing: [{ packing_item_id: R.otag, quantity: 1 }], extra_packing_manual_minor: 500 }), [item()])
     expect(n((await row(id)).extra_packing_minor)).toBe(500)
-    await fails(save(staff, order({ extra_packing: [{ packing_item_id: R.obag, quantity: 1 }], extra_packing_manual_minor: 1, extra_packing_reason: 'x' }), [item()]), /not allowed/)
+    const zero = await save(staff, order({ extra_packing: [{ packing_item_id: R.obag, quantity: 1 }], extra_packing_manual_minor: 0 }), [item()])   // any total may replace the sum
+    expect(n((await row(zero)).extra_packing_minor)).toBe(0)
   })
   it('validates quantities, duplicates and deactivated items; locks after dispatch', async () => {
     await fails(save(staff, order({ extra_packing: [{ packing_item_id: R.obag, quantity: 0 }] }), [item()]), /whole number/)
@@ -249,12 +256,12 @@ describe('packing scope: per item or per order', () => {
     await save(staff, order({ extra_packing: [{ packing_item_id: R.cbag, quantity: 2 }] }), [], id)          // same item, new quantity: allowed
     await fails(save(staff, order({ extra_packing: [{ packing_item_id: R.cbag, quantity: 2 }, { packing_item_id: R.zip, quantity: 1 }] }), [], id), /for each item/)
   })
-  it('margin is on item prices only; extra packing and courier are added as they are', async () => {
+  it('items, extra packing and courier are added as they are', async () => {
     const id = await save(staff, order({ extra_packing: [{ packing_item_id: R.obag, quantity: 5 }] }), [item(), item()])
     const o = await row(id)
     expect(n(o.items_total_minor)).toBe(400000)
-    expect(n(o.margin_minor)).toBe(120000)
+    expect(n(o.margin_minor)).toBe(0)
     expect(n(o.extra_packing_minor)).toBe(10000)
-    expect(n(o.order_total_minor)).toBe(400000 + 120000 + 10000 + 40000)
+    expect(n(o.order_total_minor)).toBe(400000 + 10000 + 40000)
   })
 })

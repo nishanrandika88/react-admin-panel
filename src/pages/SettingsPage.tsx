@@ -1,6 +1,7 @@
 import { ImagePlus, Trash2 } from 'lucide-react'
 import { useEffect, useMemo, useRef, useState, type FormEvent } from 'react'
 import { InfoTip } from '../components/InfoTip'
+import { minorToInput, parseMoney } from '../orders/totals'
 import { OrphanCard } from '../products/OrphanCard'
 import { ErrorState, LoadingState } from '../components/StateViews'
 import { DATE_FORMAT_LABEL, isDateFormat, type DateFormat } from '../lib/format'
@@ -20,17 +21,18 @@ function zones(current: string): string[] {
 
 const MARGIN_RE = /^\d{1,4}(\.\d{1,2})?$/
 
-interface Draft { business_name: string; currency_code: string; timezone: string; margin: string; date_format: DateFormat; tab_title: string }
-const toDraft = (s: AppSettings): Draft => ({ business_name: s.business_name, currency_code: s.currency_code, timezone: s.timezone, margin: String(s.margin_percent), date_format: s.date_format, tab_title: s.tab_title ?? '' })
+interface Draft { business_name: string; currency_code: string; timezone: string; margin_type: 'percent' | 'amount'; margin: string; margin_amount: string; date_format: DateFormat; tab_title: string }
+const toDraft = (s: AppSettings): Draft => ({ business_name: s.business_name, currency_code: s.currency_code, timezone: s.timezone, margin_type: s.margin_type, margin: String(s.margin_percent), margin_amount: minorToInput(s.margin_amount_minor, s.currency_minor_digits), date_format: s.date_format, tab_title: s.tab_title ?? '' })
 
-function validate(d: Draft): Partial<Record<keyof Draft, string>> {
+function validate(d: Draft, digits: number): Partial<Record<keyof Draft, string>> {
   const e: Partial<Record<keyof Draft, string>> = {}
   if (!d.business_name.trim()) e.business_name = 'Enter a name.'
   else if (d.business_name.trim().length > 120) e.business_name = 'Use 120 characters or fewer.'
   if (d.tab_title.trim().length > 60) e.tab_title = 'Use 60 characters or fewer.'
   if (!/^[A-Z]{3}$/.test(d.currency_code.trim())) e.currency_code = 'Use a 3-letter currency code in capitals, e.g. LKR.'
   if (!d.timezone) e.timezone = 'Choose a time zone.'
-  if (!MARGIN_RE.test(d.margin.trim()) || Number(d.margin) > 1000) e.margin = 'Enter a percentage from 0 to 1000 with at most 2 decimals, e.g. 30 or 12.5.'
+  if (d.margin_type === 'amount') { if (parseMoney(d.margin_amount, digits) === null) e.margin_amount = 'Enter an amount of 0 or more, e.g. 500.00.' }
+  else if (!MARGIN_RE.test(d.margin.trim()) || Number(d.margin) > 1000) e.margin = 'Enter a percentage from 0 to 1000 with at most 2 decimals, e.g. 30 or 12.5.'
   return e
 }
 
@@ -45,10 +47,10 @@ function SettingsForm({ settings }: { settings: AppSettings }) {
 
   const submit = async (ev: FormEvent) => {
     ev.preventDefault(); setSaved(false); setFormError(null)
-    const e = validate(draft); setErrors(e)
+    const e = validate(draft, settings.currency_minor_digits); setErrors(e)
     if (Object.keys(e).length) return
     try {
-      await save.mutateAsync({ business_name: draft.business_name.trim(), currency_code: draft.currency_code.trim(), timezone: draft.timezone, margin_percent: Number(draft.margin), date_format: draft.date_format, tab_title: draft.tab_title.trim() || null })
+      await save.mutateAsync({ business_name: draft.business_name.trim(), currency_code: draft.currency_code.trim(), timezone: draft.timezone, margin_type: draft.margin_type, ...(draft.margin_type === 'amount' ? { margin_amount_minor: parseMoney(draft.margin_amount, settings.currency_minor_digits)! } : { margin_percent: Number(draft.margin) }), date_format: draft.date_format, tab_title: draft.tab_title.trim() || null })
       setSaved(true)
     } catch (x) { setFormError((x as Error).message) }   // the draft stays as typed
   }
@@ -84,9 +86,18 @@ function SettingsForm({ settings }: { settings: AppSettings }) {
           {err('timezone')}
         </div>
         <div className="field">
-          <div className="field__label"><label htmlFor="s-margin">Global margin (%)</label><Scope kind="new" /> <InfoTip label="About the margin">Added on the item prices of every new order. An order keeps the margin it was saved with, so changing this never changes an order you already have.</InfoTip></div>
-          <input id="s-margin" inputMode="decimal" value={draft.margin} aria-invalid={bad('margin')} aria-describedby={errors.margin ? 'err-margin' : undefined} onChange={(e) => set('margin', e.target.value)} />
-          {err('margin')}
+          <div className="field__label"><label htmlFor="s-mtype">Margin type</label><Scope kind="new" /></div>
+          <select id="s-mtype" value={draft.margin_type} onChange={(e) => set('margin_type', e.target.value as 'percent' | 'amount')}>
+            <option value="percent">Percentage (%)</option>
+            <option value="amount">Fixed amount ({settings.currency_code})</option>
+          </select>
+        </div>
+        <div className="field">
+          <div className="field__label"><label htmlFor="s-margin">{draft.margin_type === 'amount' ? `Global margin (${settings.currency_code})` : 'Global margin (%)'}</label><Scope kind="new" /> <InfoTip label="About the margin">The default margin for products and order items, added on top of the price. A product or an order item can override it. Saved order items keep the margin they were saved with.</InfoTip></div>
+          {draft.margin_type === 'amount'
+            ? <input id="s-margin" inputMode="decimal" value={draft.margin_amount} aria-invalid={bad('margin_amount')} onChange={(e) => set('margin_amount', e.target.value)} />
+            : <input id="s-margin" inputMode="decimal" value={draft.margin} aria-invalid={bad('margin')} aria-describedby={errors.margin ? 'err-margin' : undefined} onChange={(e) => set('margin', e.target.value)} />}
+          {err(draft.margin_type === 'amount' ? 'margin_amount' : 'margin')}
         </div>
         <div className="field">
           <div className="field__label"><label htmlFor="s-date">Date style</label><Scope kind="display" /></div>

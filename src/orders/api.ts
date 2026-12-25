@@ -79,8 +79,8 @@ export async function fetchOrder(id: string): Promise<OrderDetail | null> {
   if (o.error || i.error) throw new Error('Could not load this order. Check your connection and try again.')
   if (!o.data) return null
   return {
-    order: normaliseOrder(num(o.data as Order, ['courier_charge_minor', 'items_total_minor', 'order_total_minor', 'currency_minor_digits', 'margin_percent', 'margin_minor', 'extra_packing_minor'])),
-    items: (i.data as OrderItem[]).map((x) => num(x, ['price_minor', 'tshirt_price_minor', 'print_price_minor', 'packaging_price_minor', 'tshirt_manual_minor', 'print_manual_minor', 'packaging_manual_minor'])),
+    order: normaliseOrder(num(o.data as Order, ['courier_charge_minor', 'items_total_minor', 'order_total_minor', 'currency_minor_digits', 'margin_percent', 'margin_minor', 'extra_packing_minor', 'discount_value', 'discount_minor'])),
+    items: (i.data as OrderItem[]).map((x) => num(x, ['price_minor', 'tshirt_price_minor', 'print_price_minor', 'packaging_price_minor', 'tshirt_manual_minor', 'print_manual_minor', 'packaging_manual_minor', 'unit_price_minor', 'margin_value', 'cost_minor', 'final_price_minor'])),
   }
 }
 export const useOrder = (id: string | undefined) => useQuery({ queryKey: [...ORDERS_KEY, 'detail', id], queryFn: () => fetchOrder(id!), enabled: !!id })

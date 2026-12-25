@@ -133,7 +133,9 @@ export function OrderDetailPage() {
                     </td>
                     <td data-label="Status"><span className={`badge badge--item-${it.status}`}>{ITEM_STATUS_LABEL[it.status]}</span></td>
                     <td data-label="Price" className="num">{money(it.price_minor)}
-                      {!it.style_id && <div className="muted">T-shirt {money(it.tshirt_price_minor ?? 0)}{it.tshirt_manual_minor !== null ? ' (manual)' : ''} · Print {money(it.print_price_minor ?? 0)}{it.print_manual_minor !== null ? ' (manual)' : ''} · Packaging {money(it.packaging_price_minor ?? 0)}{it.packaging_manual_minor !== null ? ' (manual)' : ''}</div>}
+                      {!it.style_id && it.unit_price_minor !== null && (it.margin_value ?? 0) > 0 && (
+                        <div className="muted">Price {money(it.unit_price_minor)} + margin {it.margin_type === 'percent' ? `${it.margin_value}%` : money(it.margin_value ?? 0)}</div>)}
+                      {it.catalog_product_id && <div className="muted">Loaded from product catalogue</div>}
                       {it.manual_reason && <div className="muted">Manual price reason: {it.manual_reason}</div>}
                     </td>
                     <td data-label="Actions">
@@ -170,7 +172,8 @@ export function OrderDetailPage() {
           <dl className="totals__list">
             <div><dt>Subtotal</dt><dd>{money(o.items_total_minor)}</dd></div>
             {o.extra_packing_minor > 0 && <div><dt>Extra packing</dt><dd>{money(o.extra_packing_minor)}</dd></div>}
-            {!legacyOrder && <div><dt>Margin ({o.margin_percent}%)</dt><dd>{money(o.margin_minor)}</dd></div>}
+            {o.margin_percent > 0 && <div><dt>Margin ({o.margin_percent}%)</dt><dd>{money(o.margin_minor)}</dd></div>}
+            {o.discount_minor > 0 && <div><dt>Discount{o.discount_type === 'percent' ? ` (${o.discount_value}%)` : ''}</dt><dd>− {money(o.discount_minor)}</dd></div>}
             <div><dt>Courier charge{o.courier_source === 'override' ? ' (manual)' : ''}</dt><dd>{money(o.courier_charge_minor)}</dd></div>
             <div className="totals__grand"><dt>Order total</dt><dd>{money(o.order_total_minor)}</dd></div>
           </dl>

@@ -1,52 +1,50 @@
 import { describe, expect, it } from 'vitest'
-import { courierKey, extraKey, priceKey, quoteCourier, quoteExtras, quoteItem, quoteOrder } from './quote'
-import { item, tables } from './testFixtures'
+import type { CatalogProduct } from '../pricing/types'
+import { configKey } from '../pricing/pricing'
+import { courierKey, defaultPrice, extraKey, itemCost, linkedProduct, matchProduct, quoteCourier, quoteExtras, quoteItem, quoteOrder, type PricingContext } from './quote'
+import { item, pricing, tables } from './testFixtures'
 
-describe('quoteItem', () => {
-  it('adds t-shirt + print + packaging (unit price x quantity) from the tables', () => {
-    const q = quoteItem(item(), tables, 2)
-    expect(q.tshirt).toMatchObject({ state: 'catalog', minor: 200000 })
-    expect(q.print).toMatchObject({ state: 'catalog', minor: 50000 })
-    expect(q.packaging).toMatchObject({ state: 'catalog', minor: 2000 })
-    expect(q.subtotal).toBe(252000)
-    expect(q.complete).toBe(true)
+const product: CatalogProduct = {
+  id: 'cp', name: 'Saved', product_id: 'p1', variant_id: 'v1', color_id: 'c1', gsm_id: 'g1', fabric_id: 'f1', size_id: 'z1',
+  prints: [{ print_size_id: 'ps1', print_location_id: 'pl1' }], packing: [], price_minor: 300000, final_price_minor: null, margin_type: 'amount', margin_value: 5000, image_path: null, archived_at: null,
+}
+const withProduct: PricingContext = { ...pricing, products: [product] }
+
+describe('item pricing', () => {
+  it('cost = blank + prints + packaging at purchase cost, and is the default price', () => {
+    expect(itemCost(item(), tables, pricing.costs)).toEqual({ total: 252000, missing: [] })
+    expect(defaultPrice(item(), tables, pricing)).toBe(252000)
   })
-  it('no prints is free; every print adds its own price and the place does not change it', () => {
-    expect(quoteItem(item({ prints: [] }), tables, 2).print.minor).toBe(0)
-    const one = { design_id: 'd1', print_size_id: 'ps1', print_location_id: 'pl1' }
-    expect(quoteItem(item({ prints: [one] }), tables, 2).print.minor).toBe(50000)
-    expect(quoteItem(item({ prints: [one, { ...one, print_location_id: 'pl2' }] }), tables, 2).print.minor).toBe(100000)
+  it('does not guess a missing cost', () => {
+    const v = item({ size_id: 'z2' })
+    expect(itemCost(v, tables, pricing.costs).missing).toEqual(['the blank garment'])
+    expect(defaultPrice(v, tables, pricing)).toBeNull()
   })
-  it('does not guess a missing price; a manual price is flagged and needs a reason', () => {
-    const q = quoteItem(item({ size_id: 'z2' }), tables, 2)
-    expect(q.tshirt.state).toBe('missing')
-    expect(q.tshirt.message).toMatch(/No t-shirt price/)
-    expect(q.subtotal).toBeNull()
-    const m = quoteItem(item({ size_id: 'z2', tshirt_manual: '1500' }), tables, 2)
-    expect(m.tshirt).toMatchObject({ state: 'manual', minor: 150000 })
-    expect(m.needsReason).toBe(true)
-    expect(m.subtotal).toBe(150000 + 50000 + 2000)
+  it('item total = price + margin: global percentage, or what was typed', () => {
+    expect(quoteItem(item(), pricing, 2)).toEqual({ price: 252000, margin: 75600, subtotal: 327600 })
+    expect(quoteItem(item({ margin: '100', margin_type: 'amount' }), pricing, 2).subtotal).toBe(262000)
+    expect(quoteItem(item({ price: '' }), pricing, 2).subtotal).toBeNull()
+    expect(quoteItem(item(), pricing, 2, 30).margin).toBe(0)          // the order carries the margin
   })
-  it('a packing item without a price is missing, not zero', () => {
-    expect(quoteItem(item({ packing: [{ packing_item_id: 'k2', quantity: '1' }] }), tables, 2).packaging.state).toBe('missing')
+  it('artwork and packaging change neither the price nor which product matches', () => {
+    const v = item({ packing: [], prints: [{ design_id: 'other', print_size_id: 'ps1', print_location_id: 'pl1' }] })
+    expect(quoteItem(v, pricing, 2).subtotal).toBe(quoteItem(item(), pricing, 2).subtotal)
+    expect(matchProduct(v, [product])).toBe(product)
+    expect(configKey(v)).toBe(configKey(item()))
   })
-  it('is incomplete until the choices are made', () => {
-    const q = quoteItem(item({ size_id: '' }), tables, 2)
-    expect(q.tshirt.state).toBe('incomplete')
-    expect(q.complete).toBe(false)
-  })
-  it('keeps the saved snapshot while the price inputs are unchanged, and reprices when they change', () => {
-    const base = item({ id: 'a' })
-    const snap = { key: priceKey(base), tshirt: 111, print: 22, packaging: 3 }
-    expect(quoteItem({ ...base, snapshot: snap }, tables, 2)).toMatchObject({ subtotal: 136, tshirt: { state: 'saved' } })
-    expect(quoteItem({ ...base, size_id: 'z1', color_id: 'c2', snapshot: snap }, tables, 2).tshirt.state).toBe('missing')
-    // design text is not a price input
-    expect(quoteItem({ ...base, design_id: 'D9', snapshot: snap }, tables, 2).tshirt.state).toBe('saved')
+  it('a loaded product supplies the default price and margin until the configuration changes', () => {
+    const v = item({ catalog_product_id: 'cp' })
+    expect(defaultPrice(v, tables, withProduct)).toBe(252000)                                   // the component cost
+    expect(defaultPrice(v, tables, { ...withProduct, costs: new Map() })).toBe(300000)          // nothing recorded: the product's cost
+    expect(quoteItem(v, withProduct, 2).margin).toBe(5000)
+    expect(linkedProduct(item({ catalog_product_id: 'cp', color_id: 'c2' }), [product])).toBeNull()
+    expect(matchProduct(item(), [{ ...product, archived_at: 'x' }])).toBeNull()
   })
 })
 
 describe('quoteCourier and quoteOrder', () => {
   const c = { partner: 'cp1', lane: 'cl1', category: 'cc1', weight: '1.5', override: '', reason: '' }
+  const none = quoteExtras([], null, tables, pricing.costs, 2)
   it('first kg + additional kg x extra kg rounded up', () => {
     expect(quoteCourier(c, tables, 2)).toMatchObject({ status: 'ok', chargeMinor: 50000, source: 'rate', extraKg: 1 })
     expect(quoteCourier({ ...c, weight: '1' }, tables, 2)).toMatchObject({ chargeMinor: 40000, extraKg: 0 })
@@ -63,34 +61,28 @@ describe('quoteCourier and quoteOrder', () => {
     expect(quoteCourier(c, tables, 2, saved)).toMatchObject({ chargeMinor: 777, source: 'saved' })
     expect(quoteCourier({ ...c, weight: '2' }, tables, 2, saved)).toMatchObject({ chargeMinor: 50000 })
   })
-  it('order total = subtotal + margin (half-up) + courier', () => {
-    const i = quoteItem(item(), tables, 2)
-    const t = quoteOrder([i], 30, quoteCourier(c, tables, 2))
-    expect(t).toEqual({ subtotal: 252000, extras: 0, margin: 75600, courier: 50000, total: 377600, complete: true })
-    expect(quoteOrder([{ ...i, subtotal: 5 }], 30, { status: 'incomplete', message: '' })).toMatchObject({ margin: 2, complete: false })   // 1.5 rounds up
+  it('order total = items + extra packing + courier, with no order margin', () => {
+    const i = quoteItem(item(), pricing, 2)
+    expect(quoteOrder([i], 0, quoteCourier(c, tables, 2), none)).toEqual({ discount: 0, subtotal: 327600, extras: 0, margin: 0, courier: 50000, total: 377600, complete: true })
+    expect(quoteOrder([i], 10, quoteCourier(c, tables, 2), none).margin).toBe(32760)      // an order saved with its own margin
   })
 })
 
 describe('extra packing on the order', () => {
-  const c = { partner: 'cp1', lane: 'cl1', category: 'cc1', weight: '1', override: '', reason: '' }
-  it('is the sum of unit price x quantity; none is 0', () => {
-    expect(quoteExtras([], '', tables, 2).total).toBe(0)
-    expect(quoteExtras([{ packing_item_id: 'k3', quantity: '3' }], '', tables, 2)).toMatchObject({ total: 3000, part: { state: 'catalog' } })
+  const bag = [{ packing_item_id: 'k3', quantity: '3' }]
+  it('adds up the items, and a typed price replaces the sum, including 0', () => {
+    expect(quoteExtras(bag, null, tables, pricing.costs, 2)).toMatchObject({ total: 3000, auto: 3000 })
+    expect(quoteExtras(bag, '0', tables, pricing.costs, 2)).toMatchObject({ total: 0, auto: 3000 })
+    expect(quoteExtras([], '12.50', tables, pricing.costs, 2).total).toBe(1250)
   })
-  it('an unpriced item is missing, then manual with a message; never guessed', () => {
+  it('an unpriced item has no total until one is typed', () => {
     const lines = [{ packing_item_id: 'k4', quantity: '1' }]
-    expect(quoteExtras(lines, '', tables, 2).part.state).toBe('missing')
-    expect(quoteExtras(lines, '250', tables, 2)).toMatchObject({ total: 25000, part: { state: 'manual' } })
+    expect(quoteExtras(lines, null, tables, pricing.costs, 2).total).toBeNull()
+    expect(quoteExtras(lines, '250', tables, pricing.costs, 2).total).toBe(25000)
   })
-  it('keeps the saved total while the lines are unchanged', () => {
+  it('keeps the saved sum while the lines are unchanged', () => {
     const lines = [{ packing_item_id: 'k3', quantity: '1' }]
-    expect(quoteExtras(lines, '', tables, 2, { key: extraKey(lines, ''), total: 7 }).total).toBe(7)
-    expect(quoteExtras([{ packing_item_id: 'k3', quantity: '2' }], '', tables, 2, { key: extraKey(lines, ''), total: 7 }).total).toBe(2000)
-  })
-  it('margin applies to item prices only', () => {
-    const i = quoteItem(item(), tables, 2)                      // 2520.00
-    const t = quoteOrder([i], 10, quoteCourier(c, tables, 2), quoteExtras([{ packing_item_id: 'k3', quantity: '3' }], '', tables, 2))
-    expect(t).toMatchObject({ subtotal: 252000, extras: 3000, margin: 25200, courier: 40000, total: 252000 + 3000 + 25200 + 40000, complete: true })
-    expect(quoteOrder([i], 10, quoteCourier(c, tables, 2), quoteExtras([{ packing_item_id: 'k4', quantity: '1' }], '', tables, 2)).complete).toBe(false)
+    expect(quoteExtras(lines, null, tables, pricing.costs, 2, { key: extraKey(lines), total: 7 }).total).toBe(7)
+    expect(quoteExtras([{ packing_item_id: 'k3', quantity: '2' }], null, tables, pricing.costs, 2, { key: extraKey(lines), total: 7 }).total).toBe(2000)
   })
 })

@@ -7,14 +7,14 @@ export interface NavItem {
   /** Sidebar section heading. */
   group: 'Overview' | 'Products' | 'Purchasing' | 'Stock' | 'Orders' | 'Settings'
   /** Key into the icon map in AppShell. */
-  icon: 'dashboard' | 'products' | 'customers' | 'orders' | 'inventory' | 'purchasing' | 'cod' | 'returns' | 'prices' | 'reference' | 'users' | 'settings'
+  icon: 'dashboard' | 'products' | 'artworks' | 'customers' | 'orders' | 'inventory' | 'purchasing' | 'cod' | 'returns' | 'reference' | 'users' | 'settings'
 }
 
 /** Order here is the order in the sidebar; groups appear in order of first use. */
 export const NAV_ITEMS: NavItem[] = [
   { to: '/', label: 'Dashboard', phase: 5, group: 'Overview', icon: 'dashboard' },
-  { to: '/products', label: 'Artworks', phase: 1, group: 'Products', icon: 'products' },
-  { to: '/prices', label: 'Price list', phase: 3, group: 'Products', icon: 'prices' },
+  { to: '/catalog', label: 'Products', phase: 3, group: 'Products', icon: 'products' },
+  { to: '/products', label: 'Artworks', phase: 1, group: 'Products', icon: 'artworks' },
   { to: '/purchasing', label: 'Purchasing', phase: 3, group: 'Purchasing', icon: 'purchasing' },
   { to: '/inventory', label: 'Inventory', phase: 3, group: 'Stock', icon: 'inventory' },
   { to: '/orders', label: 'Orders', phase: 4, group: 'Orders', icon: 'orders' },

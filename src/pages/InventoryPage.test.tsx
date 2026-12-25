@@ -176,7 +176,7 @@ describe('InventoryPage', () => {
     await screen.findByRole('rowheader', { name: 'Bag' })
     await tab('Receive stock')
     await userEvent.selectOptions(screen.getByLabelText('Stock type'), 'blank')
-    expect(screen.getByLabelText('Size')).toBeDisabled()
+    expect(screen.getByLabelText('Size')).toBeEnabled()                  // sizes do not depend on the type
     await userEvent.type(screen.getByLabelText('Quantity received'), '5')
     await userEvent.click(screen.getByRole('button', { name: 'Record receipt' }))
     expect(await screen.findByText('Choose every field for the item.')).toBeInTheDocument()

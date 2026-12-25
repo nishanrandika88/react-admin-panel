@@ -38,7 +38,7 @@ function MoveForm({ type, data, today, initial, startWithPrints = false, initial
   const printMove = useTransferMovement()
   const t = data.tables
   const artwork = cat.data?.designs.find((x) => x.id === design)
-  const printSizes = (t.print_sizes ?? []).filter((x) => !x.archived_at && artwork?.print_type_id && x.print_type_id === artwork.print_type_id)
+  const printSizes = (t.print_sizes ?? []).filter((x) => !x.archived_at)
   const digits = data.settings.currency_minor_digits
   const suppliers = useMemo(() => {
     const flag = prints ? 'supplies_prints' : key.kind === 'blank' ? 'supplies_products' : 'supplies_packing'

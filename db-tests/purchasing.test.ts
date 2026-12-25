@@ -24,7 +24,7 @@ beforeEach(async () => {
   R = {
     variant: variant.id, white: await id('colors', 'name', 'White'), gsm190: await id('gsm_options', 'label', '190'), cotton: await id('fabrics', 'name', 'cotton'),
     S: await id('sizes', 'label', 'S'), M: await id('sizes', 'label', 'M'), zip: await id('packing_items', 'name', 'ziplock bag'), design,
-    a4: (await one<{ id: string }>('select id from public.print_sizes where print_type_id=$1 and name=$2', [dtf, 'A4'])).id,
+    a4: (await one<{ id: string }>("select id from public.print_sizes where name='A4'")).id,
     supplier: await id('suppliers', 'name', 'ceylonwholesaler'),
   }
 })
@@ -106,8 +106,6 @@ describe('purchase orders do not change stock', () => {
     await fails(create([packing(), packing(5)]), /already on this purchase order/)
     await fails(create([{ kind: 'packing' }]), /cost per unit|quantity/)
     await fails(create([{ ...packing(), packing_item_id: uuid() }]), /does not exist/)
-    const puffSize = (await one<{ id: string }>("select s.id from public.print_sizes s join public.print_types t on t.id=s.print_type_id where t.name='puff print' limit 1")).id
-    await fails(create([{ ...transfer(), print_size_id: puffSize }]), /different print technique/)
     await as(admin, 'update public.suppliers set archived_at=now() where id=$1', [R.supplier])
     await fails(create([packing()]), /deactivated/)
     const po0 = await as(admin, 'select count(*)::int n from public.purchase_orders'); expect((po0.rows[0] as { n: number }).n).toBe(0)

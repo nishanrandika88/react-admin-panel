@@ -125,8 +125,17 @@ describe('SettingsPage', () => {
     await userEvent.type(screen.getByLabelText('Business name'), 'New Name')
     await userEvent.selectOptions(screen.getByLabelText('Date style'), 'ymd')
     await userEvent.click(screen.getByRole('button', { name: 'Save settings' }))
-    await waitFor(() => expect(db.writes.at(-1)).toEqual({ business_name: 'New Name', currency_code: 'LKR', timezone: 'Asia/Colombo', margin_percent: 32.5, date_format: 'ymd', tab_title: null }))
+    await waitFor(() => expect(db.writes.at(-1)).toEqual({ business_name: 'New Name', currency_code: 'LKR', timezone: 'Asia/Colombo', margin_percent: 32.5, margin_type: 'percent', date_format: 'ymd', tab_title: null }))
     expect(await screen.findByText('Saved.')).toBeInTheDocument()
+  })
+
+  it('the global margin can be a fixed amount instead of a percentage', async () => {
+    renderWithAuth(<SettingsPage />, admin())
+    await userEvent.selectOptions(await screen.findByDisplayValue(/percent/i), 'amount')
+    await userEvent.clear(screen.getByLabelText('Global margin (LKR)'))
+    await userEvent.type(screen.getByLabelText('Global margin (LKR)'), '250')
+    await userEvent.click(screen.getByRole('button', { name: 'Save settings' }))
+    await waitFor(() => expect(db.writes.at(-1)).toMatchObject({ margin_type: 'amount', margin_amount_minor: 25000 }))
   })
 
   it('a refused write (not an admin / RLS) is reported and the typed values stay', async () => {

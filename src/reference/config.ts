@@ -35,8 +35,6 @@ const by = (t: Tables, table: string, id: unknown) => t[table]?.find((r) => r.id
 const nm = (r: Row | undefined, key = 'name') => (r ? String(r[key]) : '—')
 
 export const variantLabel = (v: Row, t: Tables) => `${nm(by(t, 'products', v.product_id))} › ${nm(v)}`
-const sizeLabel = (s: Row, t: Tables) => `${variantLabel(by(t, 'product_variants', s.variant_id) ?? ({ id: '' } as Row), t)} › ${String(s.label)}`
-const printSizeLabel = (s: Row, t: Tables) => `${nm(by(t, 'print_types', s.print_type_id))} › ${nm(s)}`
 
 const name: Col = { key: 'name', label: 'Name', kind: 'text' }
 const order: Col = { key: 'sort_order', label: 'Order', kind: 'int', optional: true, hint: 'Lower numbers show first' }
@@ -48,26 +46,23 @@ const RAW_TABLES: TableConfig[] = [
   { id: 'product_variants', table: 'product_variants', group: 'Catalogue', title: 'Types', addLabel: 'type', help: 'The type within a category, e.g. oversize, regular, raglan.',
     columns: [{ key: 'product_id', label: 'Category', kind: 'ref', ref: { table: 'products', label: (r) => nm(r) } }, name, order] },
   simple('categories', 'Catalogue', 'Audiences', 'audience', 'Who the garment is for, for example unisex, men, women, kids. A label only: it does not change sizes or prices.'),
-  { id: 'sizes', table: 'sizes', group: 'Catalogue', title: 'Sizes', addLabel: 'size', help: 'Sizes belong to one type, e.g. t-shirt › oversize.',
-    columns: [{ key: 'variant_id', label: 'Type', kind: 'ref', createOnly: true, ref: { table: 'product_variants', label: variantLabel } }, { key: 'label', label: 'Size', kind: 'text' }, order],
-    derive: (v, t) => ({ ...v, product_id: by(t, 'product_variants', v.variant_id)?.product_id }) },
+  { id: 'sizes', table: 'sizes', group: 'Catalogue', title: 'Sizes', addLabel: 'size', help: 'One set of sizes used by every type, e.g. S, M, L, XL.',
+    columns: [{ key: 'label', label: 'Size', kind: 'text' }, order] },
   { id: 'colors', table: 'colors', group: 'Catalogue', title: 'Colours', addLabel: 'colour', help: 'The colours a garment can come in. Drag to arrange them; this is the order they are offered in.', columns: [name, order] },
   simple('measurement_types', 'Catalogue', 'Measurement types', 'measurement type', 'For example chest width. Values are entered in inches on the Measurements tab.'),
   simple('materials', 'Fabric', 'Fibres', 'fibre', 'The raw fibres fabrics are made from, e.g. cotton, polyester. Add these first.'),
   simple('fabrics', 'Fabric', 'Fabrics', 'fabric', 'The fabrics you buy, e.g. cotton, poly cotton, single jersey. Set what each is made of on the Composition tab.'),
   { id: 'gsm_options', table: 'gsm_options', group: 'Fabric', title: 'GSM (weight)', addLabel: 'GSM', help: 'Fabric weight in grams per square metre, e.g. 190, 220, or "mix".', columns: [{ key: 'label', label: 'GSM', kind: 'text' }, order] },
   simple('importers', 'Fabric', 'Importers', 'importer', 'Who the fabric comes from, e.g. local or imported. Optional on an order.'),
-  { id: 'print_types', table: 'print_types', group: 'Printing', title: 'Print types', addLabel: 'print type', help: '"No print" is a type with no sizes; it always costs 0.',
+  { id: 'print_types', table: 'print_types', group: 'Printing', title: 'Print types', addLabel: 'print type', help: 'The printing technique of an artwork, for example DTF.',
     columns: [name, { key: 'is_none', label: 'Means "no print"', kind: 'bool', createOnly: true }, order] },
-  { id: 'print_sizes', table: 'print_sizes', group: 'Printing', title: 'Print sizes', addLabel: 'print size', help: 'Each print size belongs to one print type.',
-    columns: [{ key: 'print_type_id', label: 'Print type', kind: 'ref', createOnly: true, ref: { table: 'print_types', label: (r) => nm(r), filter: (o) => !o.is_none } }, name, order] },
-  { id: 'print_locations', table: 'print_locations', group: 'Printing', title: 'Print locations', addLabel: 'print location', help: 'Where the print goes, for example front or back. Each location is added under a print size. It does not change the price.',
-    columns: [{ key: 'print_size_id', label: 'Print size', kind: 'ref', createOnly: true, ref: { table: 'print_sizes', label: printSizeLabel } }, name, order] },
+  { id: 'print_sizes', table: 'print_sizes', group: 'Printing', title: 'Print sizes', addLabel: 'print size', help: 'Paper sizes of a print, for example A4. Used with any print type.', columns: [name, order] },
+  simple('print_locations', 'Printing', 'Print locations', 'print location', 'Where a print can go, for example front or back. Used with any print size. It does not change the price.'),
   { id: 'suppliers', table: 'suppliers', group: 'Suppliers', title: 'Suppliers', addLabel: 'supplier', help: 'Tick what each supplier can supply: blank garments, prints or packing. Inventory uses this to suggest suppliers when you receive stock.',
     columns: [name, { key: 'supplies_products', label: 'Blank garments', kind: 'bool' }, { key: 'supplies_prints', label: 'Prints', kind: 'bool' }, { key: 'supplies_packing', label: 'Packing', kind: 'bool' },
       { key: 'notes', label: 'Notes', kind: 'text', optional: true }, order] },
   { id: 'packing_items', table: 'packing_items', group: 'Packing', title: 'Packing items', addLabel: 'packing item', sortable: true,
-    help: 'List each packing item once. Items that come in sizes (zip lock bags, courier bags) are one item per size: put the item in "Item" and the size in "Size / variation", for example Zip lock bag and 10 x 14. Each size has its own price, stock and low-stock alert. Add stock under Inventory (Receive stock) and set the customer price on the Price list. Tick "Once per order" for things used once per parcel, like the courier bag; everything else is added to each item.',
+    help: 'List each packing item once. Items that come in sizes (zip lock bags, courier bags) are one item per size: put the item in "Item" and the size in "Size / variation", for example Zip lock bag and 10 x 14. Each size has its own price, stock and low-stock alert. Add stock under Inventory (Receive stock); the cost paid there is what orders are charged. Tick "Once per order" for things used once per parcel, like the courier bag; everything else is added to each item.',
     rowLabel: (r) => String(r.name ?? ''),
     columns: [{ key: 'group_name', label: 'Item', kind: 'text', hint: 'For example Zip lock bag' }, { key: 'variant', label: 'Size / variation', kind: 'text', optional: true, hint: 'For example 10 x 14. Leave blank if there is only one size.' },
       { key: 'per_order', label: 'Once per order (not per item)', kind: 'bool' }, { key: 'add_by_default', label: 'Add automatically to new items / orders', kind: 'bool' }, order] },
@@ -86,4 +81,3 @@ const RAW_TABLES: TableConfig[] = [
 export const TABLES: TableConfig[] = RAW_TABLES.map((t) => (t.columns.includes(order) ? { ...t, columns: t.columns.filter((c) => c !== order), sortable: true } : t))
 
 export const GROUPS = ['Catalogue', 'Fabric', 'Printing', 'Packing', 'Courier', 'Suppliers'] as const
-export { sizeLabel }

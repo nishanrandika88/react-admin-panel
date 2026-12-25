@@ -8,7 +8,8 @@ import { useMemo } from 'react'
 import { minorToInput } from '../orders/totals'
 import { itemsEditable } from '../orders/transitions'
 import { extraKey } from '../orders/quote'
-import { courierKey, priceKey, toSavePayload, type ItemFormValues, type OrderFormValues } from '../orders/validation'
+import { useCosts, useGlobalMargin, useProducts } from '../pricing/api'
+import { courierKey, toSavePayload, type ItemFormValues, type OrderFormValues } from '../orders/validation'
 import type { OrderItem } from '../orders/types'
 import { Link } from 'react-router-dom'
 
@@ -22,14 +23,18 @@ export function OrderFormPage({ mode }: { mode: 'create' | 'edit' }) {
   const save = useSaveOrder()
   const catalogQ = useCatalog()
   const availQ = useAvailability()
+  const costsQ = useCosts()
+  const productsQ = useProducts()
+  const marginQ = useGlobalMargin()
+  const pricing = useMemo(() => (costsQ.data && productsQ.data && marginQ.data ? { costs: costsQ.data, products: productsQ.data, margin: marginQ.data } : undefined), [costsQ.data, productsQ.data, marginQ.data])
   const availability = useMemo(() => (availQ.data ? new Map(availQ.data.map((a) => [a.stock_key, a.available])) : undefined), [availQ.data])
 
-  const loading = ref.isPending || settings.isPending || catalogQ.isPending || (mode === 'edit' && detail.isPending)
-  const failed = ref.isError || settings.isError || (mode === 'edit' && detail.isError)
+  const loading = ref.isPending || settings.isPending || catalogQ.isPending || costsQ.isPending || productsQ.isPending || marginQ.isPending || (mode === 'edit' && detail.isPending)
+  const failed = ref.isError || settings.isError || costsQ.isError || productsQ.isError || marginQ.isError || (mode === 'edit' && detail.isError)
   const title = mode === 'edit' ? 'Edit order' : 'New order'
   if (loading) return <><h1>{title}</h1><LoadingState label="Loading…" /></>
-  if (failed || !ref.data || !settings.data) {
-    return <><h1>{title}</h1><ErrorState message="Could not load what the form needs. Check your connection and try again." onRetry={() => { void ref.refetch(); void settings.refetch(); void detail.refetch() }} /></>
+  if (failed || !ref.data || !settings.data || !pricing) {
+    return <><h1>{title}</h1><ErrorState message="Could not load what the form needs. Check your connection and try again." onRetry={() => { void ref.refetch(); void settings.refetch(); void detail.refetch(); void costsQ.refetch(); void productsQ.refetch(); void marginQ.refetch() }} /></>
   }
   const { currency_code: code, currency_minor_digits: digits, timezone } = settings.data
   const today = todayIn(timezone)
@@ -37,7 +42,7 @@ export function OrderFormPage({ mode }: { mode: 'create' | 'edit' }) {
   const tables = { ...ref.data.tables, designs: (catalogQ.data?.designs ?? []) as unknown as Row[] }
   const mm = (n: number | null) => (n === null ? '' : minorToInput(n, digits))
   let legacy = false
-  let marginPercent = ref.data.settings.margin_percent
+  let orderMarginPercent = 0
   let courierSaved: { key: string; charge: number } | undefined
   let extrasSaved: { key: string; total: number } | undefined
 
@@ -54,18 +59,19 @@ export function OrderFormPage({ mode }: { mode: 'create' | 'edit' }) {
     expected = o.updated_at
     locked = !itemsEditable(o.status)
     legacy = o.pricing_mode === 'legacy'
-    marginPercent = o.margin_percent
+    orderMarginPercent = o.margin_percent
     const toItem = (i: OrderItem): ItemFormValues => {
-      const base: ItemFormValues = {
+      return {
         id: i.id, category_id: i.category_id ?? '', product_id: i.product_id ?? '', variant_id: i.variant_id ?? '', color_id: i.color_id,
         gsm_id: i.gsm_id ?? '', fabric_id: i.fabric_id ?? '', importer_id: i.importer_id ?? '', size_id: i.size_id ?? '',
         prints: (i.prints ?? []).map((p) => ({ design_id: p.design_id, print_size_id: p.print_size_id, print_location_id: p.print_location_id })),
         use_ready_made: !!i.use_ready_made,
         packing: i.packing.map((p) => ({ packing_item_id: p.packing_item_id, quantity: String(p.quantity) })),
-        tshirt_manual: mm(i.tshirt_manual_minor), print_manual: mm(i.print_manual_minor), packaging_manual: mm(i.packaging_manual_minor),
-        manual_reason: i.manual_reason ?? '', design_option: i.design_option ?? '', design_id: i.design_id ?? '', design_source: i.design_source
+        price: mm(i.unit_price_minor), price_touched: true, final: o.margin_percent > 0 ? null : mm(i.final_price_minor ?? i.price_minor),
+        margin_type: i.margin_type ?? '', margin: null,
+        catalog_product_id: i.catalog_product_id ?? '', save_as_product: false,
+        design_option: i.design_option ?? '', design_id: i.design_id ?? '', design_source: i.design_source,
       }
-      return { ...base, snapshot: { key: priceKey(base), tshirt: i.tshirt_price_minor ?? 0, print: i.print_price_minor ?? 0, packaging: i.packaging_price_minor ?? 0 } }
     }
     defaults = {
       ordered_date: o.ordered_date, customer_name: o.customer_name, contact_number: o.contact_number, extra_contacts: (o.extra_contact_numbers ?? []).map((x) => ({ phone: x.phone, label: x.label ?? '' })), address: o.address,
@@ -73,10 +79,12 @@ export function OrderFormPage({ mode }: { mode: 'create' | 'edit' }) {
       courier_partner_id: o.courier_partner_id ?? '', courier_lane_id: o.courier_lane_id ?? '', courier_category_id: o.courier_category_id ?? '',
       weight_kg: o.weight_kg === null ? '' : String(o.weight_kg), courier_override: mm(o.courier_override_minor), courier_reason: o.courier_reason ?? '',
       extra_packing: o.extra_packing.map((p) => ({ packing_item_id: p.packing_item_id, quantity: String(p.quantity) })),
-      extra_packing_manual: mm(o.extra_packing_manual_minor), extra_packing_reason: o.extra_packing_reason ?? '',
+      extra_packing_manual: o.extra_packing_manual_minor === null ? null : mm(o.extra_packing_manual_minor),
+      discount_type: o.discount_type ?? 'percent', discount: o.discount_value === null ? '' : o.discount_type === 'amount' ? mm(o.discount_value) : String(o.discount_value),
       items: legacy ? [] : d.items.filter((i) => i.status !== 'cancelled').map(toItem),
     }
-    extrasSaved = { key: extraKey(defaults.extra_packing, defaults.extra_packing_manual), total: o.extra_packing_minor }
+    // the sum of the saved lines' prices, so a typed price does not hide what the items add up to
+    extrasSaved = { key: extraKey(defaults.extra_packing), total: o.extra_packing.reduce((n, p) => n + Number(p.unit_price_minor ?? 0) * p.quantity, 0) }
     courierSaved = {
       key: courierKey({ partner: defaults.courier_partner_id, lane: defaults.courier_lane_id, category: defaults.courier_category_id, weight: defaults.weight_kg, override: defaults.courier_override, reason: defaults.courier_reason }),
       charge: o.courier_charge_minor,
@@ -92,7 +100,8 @@ export function OrderFormPage({ mode }: { mode: 'create' | 'edit' }) {
         mode={mode}
         defaults={defaults}
         tables={tables}
-        marginPercent={marginPercent}
+        pricing={pricing}
+        orderMarginPercent={orderMarginPercent}
         legacy={legacy}
         courierSaved={courierSaved}
         extrasSaved={extrasSaved}
@@ -102,7 +111,7 @@ export function OrderFormPage({ mode }: { mode: 'create' | 'edit' }) {
         itemsLocked={locked}
         onCancel={() => nav(mode === 'edit' ? `/orders/${id}` : '/orders')}
         onSubmit={async (v) => {
-          const { order, items } = toSavePayload(v, digits, tables, { editing: mode === 'edit', legacy })
+          const { order, items } = toSavePayload(v, digits, tables, { editing: mode === 'edit', legacy, pricing })
           try {
             const savedId = await save.mutateAsync({ orderId: mode === 'edit' ? id! : null, order, items, expectedUpdatedAt: expected })
             nav(`/orders/${savedId}`)

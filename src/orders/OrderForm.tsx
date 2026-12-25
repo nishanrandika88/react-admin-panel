@@ -1,19 +1,21 @@
 import { zodResolver } from '@hookform/resolvers/zod'
 import { Check, ChevronDown, Plus, Trash2, X } from 'lucide-react'
-import { useId, useMemo, useState, type ReactNode } from 'react'
+import { useEffect, useId, useMemo, useRef, useState, type ReactNode } from 'react'
 import { useFieldArray, useForm, useWatch, type Control, type FieldErrors, type Resolver, type UseFormRegister, type UseFormSetValue } from 'react-hook-form'
 import { useCustomerByPhone, useCustomerNumbers } from '../customers/api'
 import { phoneKey } from '../customers/phone'
 import { PackingPicker } from './PackingPicker'
 import { orderNeeds, readyMadeKey, shortages } from './needs'
 import { InfoTip } from '../components/InfoTip'
+import { WarningNotice } from '../components/Notice'
 import { Panel } from '../components/Panel'
 import { Field } from '../components/Field'
 import { formatMinor } from '../lib/money'
+import { configComplete, configKey, marginFromTotal } from '../pricing/pricing'
+import type { CatalogProduct } from '../pricing/types'
 import type { Row } from '../reference/api'
-import { offeredFromPrices } from './offered'
-import type { TshirtPriceRow } from '../reference/pricing'
-import { courierKey, quoteCourier, quoteExtras, quoteItem, quoteOrder, type Part, type Tables } from './quote'
+import { defaultMargin, defaultPrice, itemCost, linkedProduct, matchProduct, NO_PRICING, quoteCourier, extraKey, quoteExtras, quoteItem, quoteOrder, type PricingContext, type Tables } from './quote'
+import { minorToInput, parseMoney } from './totals'
 import { ARTWORK_SOURCE_LABEL, type ArtworkSource } from '../products/api'
 import { NewArtworkInline } from '../products/NewArtworkInline'
 import { PAYMENT_LABEL, TRACKING_LABEL } from './types'
@@ -30,13 +32,13 @@ const defaultLines = (tables: Tables | undefined, perOrder: boolean) => {
 
 export const blankItem = (tables?: Tables): ItemFormValues => ({
   category_id: '', product_id: '', variant_id: '', color_id: '', gsm_id: '', fabric_id: '', importer_id: '', size_id: '',
-  prints: [], packing: defaultLines(tables, false), tshirt_manual: '', print_manual: '', packaging_manual: '', manual_reason: '',
+  prints: [], packing: defaultLines(tables, false), price: '', final: null, price_touched: false, margin: null, margin_type: '', catalog_product_id: '', save_as_product: true,
   design_source: 'in_store', design_option: '', design_id: '',
 })
 export const blankOrder = (today: string, tables?: Tables): OrderFormValues => ({
   ordered_date: today, customer_name: '', contact_number: '', extra_contacts: [], address: '', payment_type: 'paid', tracking_number: '', note: '',
   courier_partner_id: '', courier_lane_id: '', courier_category_id: '', weight_kg: '', courier_override: '', courier_reason: '',
-  extra_packing: defaultLines(tables, true), extra_packing_manual: '', extra_packing_reason: '', items: [blankItem(tables)],
+  extra_packing: defaultLines(tables, true), extra_packing_manual: null, discount_type: 'percent', discount: '', items: [blankItem(tables)],
 })
 
 interface Props {
@@ -44,8 +46,10 @@ interface Props {
   defaults: OrderFormValues
   tables: Tables
   currency: { code: string; digits: number }
-  /** margin that will be saved on this order: the current global margin for a new order, the order's own for an edit */
-  marginPercent: number
+  /** purchase costs, saved products and the margin from Settings */
+  pricing?: PricingContext
+  /** > 0 only for an order saved with a margin on the order: its items have none of their own */
+  orderMarginPercent?: number
   today: string
   onSubmit: (v: OrderFormValues) => Promise<void>
   onCancel: () => void
@@ -83,27 +87,18 @@ const sortRows = (rows: Row[]) => [...rows].sort((a, b) => Number(a.sort_order ?
 const pick = (t: Tables, table: string, selected: string, where: (r: Row) => boolean = () => true) =>
   sortRows((t[table] ?? []).filter((r) => where(r) && (!r.archived_at || r.id === selected)))
 
-function PartLine({ label, part, money }: { label: string; part: Part; money: (n: number) => string }) {
-  const text = part.minor !== null ? money(part.minor) : part.state === 'incomplete' ? '—' : 'No price'
-  const tag = part.state === 'manual' ? ' (manual)' : ''
-  return <div><dt>{label}</dt><dd>{text}{tag}</dd></div>
-}
-
 function ShortageNotice({ needs, stock }: { needs: ReturnType<typeof orderNeeds>; stock: Map<string, number> }) {
   const short = shortages(needs, stock)
   if (short.length === 0) return null
   return (
-    <details className="stock-short" open>
-      <summary className="stock-short__title">Not enough in stock for {short.length} {short.length === 1 ? 'thing' : 'things'}</summary>
-      <div role="status" className="stock-short__body">
-        <ul className="stock-short__list">
-          {short.map((x) => (
-            <li key={x.label}><span>{x.label}</span><span className="stock-short__qty">need {x.needed} · {x.available} available</span></li>
-          ))}
-        </ul>
-        <span className="muted">You can still save the order and receive the stock later.</span>
-      </div>
-    </details>
+    <WarningNotice title={`Not enough in stock for ${short.length} ${short.length === 1 ? 'thing' : 'things'}`}>
+      <ul className="callout__list">
+        {short.map((x) => (
+          <li key={x.label}><span>{x.label}</span><span className="callout__qty">need {x.needed} · {x.available} available</span></li>
+        ))}
+      </ul>
+      <span className="muted">You can still save the order and receive the stock later.</span>
+    </WarningNotice>
   )
 }
 
@@ -156,8 +151,8 @@ function NewCustomArtwork({ phone, customerName, tables, onCreated, onCancel }: 
   return <NewArtworkInline source="custom" customerId={c?.id ?? null} customerName={c?.name ?? (customerName.trim() || undefined)} printTypes={tables.print_types ?? []} onCreated={onCreated} onCancel={onCancel} />
 }
 
-function ItemCard({ index, canRemoveNow, tables, control, register, setValue, errors, onRemove, currency, stock, phone, customerName }: {
-  stock?: Map<string, number>; phone: string; customerName: string
+function ItemCard({ index, canRemoveNow, tables, control, register, setValue, errors, onRemove, currency, stock, phone, customerName, pricing, orderMarginPercent }: {
+  stock?: Map<string, number>; phone: string; customerName: string; pricing: PricingContext; orderMarginPercent: number
   index: number; canRemoveNow: boolean; tables: Tables; control: Control<OrderFormValues>; register: UseFormRegister<OrderFormValues>
   setValue: UseFormSetValue<OrderFormValues>; errors: FieldErrors<OrderFormValues>; onRemove: () => void; currency: { code: string; digits: number }
 }) {
@@ -166,22 +161,78 @@ function ItemCard({ index, canRemoveNow, tables, control, register, setValue, er
   const saved = !!item?.id
   const money = (n: number) => formatMinor(n, currency.code, currency.digits)
   const v = item ?? blankItem()
-  const q = useMemo(() => quoteItem(v, tables, currency.digits), [v, tables, currency.digits])  
-  const [showAll, setShowAll] = useState(false)
+  const q = quoteItem(v, pricing, currency.digits, orderMarginPercent)
   const [collapsed, setCollapsed] = useState(false)
   const open = !collapsed || !!e        // an item with problems always opens, so nothing is hidden after a failed save
   const label = (t: string, id: string) => String((tables[t] ?? []).find((r) => r.id === id)?.name ?? (tables[t] ?? []).find((r) => r.id === id)?.label ?? '')
   const summary = [label('product_variants', v.variant_id) || label('products', v.product_id), label('sizes', v.size_id), label('colors', v.color_id), `${plural1(v.prints.length, 'print')}`].filter(Boolean).join(' · ')
   const [adding, setAdding] = useState<number | null>(null)       // the print line that is adding a new artwork
-  const offered = useMemo(() => offeredFromPrices((tables.tshirt_prices ?? []) as unknown as TshirtPriceRow[], v.variant_id,
-    { colorId: v.color_id, gsmId: v.gsm_id, fabricId: v.fabric_id, sizeId: v.size_id }), [tables.tshirt_prices, v.variant_id, v.color_id, v.gsm_id, v.fabric_id, v.size_id])
-  const narrowed = offered !== null && !showAll
-  const only = (set: 'color' | 'gsm' | 'fabric' | 'size') => (r: Row) => !narrowed || offered![set].has(r.id)
   const prints = v.prints ?? []
   const clear = (...keys: (keyof ItemFormValues)[]) => keys.forEach((k) => setValue(`items.${index}.${k}` as `items.${number}.size_id`, ''))
   const reg = <K extends keyof ItemFormValues>(k: K) => register(`items.${index}.${k}` as `items.${number}.size_id`)
   const err = (k: keyof ItemFormValues) => (e?.[k] as Err)?.message
   const packing = v.packing ?? []
+
+  const complete = configComplete(v)
+  const linked = linkedProduct(v, pricing.products)
+  const match = matchProduct(v, pricing.products)
+  const def = defaultPrice(v, tables, pricing)
+  const cost = complete ? itemCost(v, tables, pricing.costs) : null
+  // The cost follows the garment, prints and packing. A typed item total stays put and the margin moves instead.
+  const garmentFor = complete ? `${configKey(v)}|${linked?.id ?? ''}` : ''
+  const priceFor = complete ? `${garmentFor}|${extraKey(packing)}` : ''
+  const filledFor = useRef({ garment: garmentFor, price: priceFor })
+  useEffect(() => {
+    const was = filledFor.current
+    const changed = was.price !== priceFor
+    filledFor.current = { garment: garmentFor, price: priceFor }
+    if (v.cancel || (!changed && (v.price !== '' || v.price_touched))) return
+    if (def === null) {
+      // only packing changed and its cost is unknown: keep the figure shown, which can then be corrected
+      if (was.garment !== garmentFor && !v.price_touched && v.price !== '') setValue(`items.${index}.price`, '', { shouldDirty: true })
+      return
+    }
+    const next = minorToInput(def, currency.digits)
+    if (next !== v.price) setValue(`items.${index}.price`, next, { shouldDirty: true })
+    if (v.price_touched) setValue(`items.${index}.price_touched`, false)
+    if (changed && v.final !== null && v.margin !== null) setValue(`items.${index}.margin`, null)
+  }, [garmentFor, priceFor, def, v.price, v.price_touched, v.final, v.margin, v.cancel, index, currency.digits, setValue])
+
+  /** Keep the total now showing, so that what changes next moves the margin and not the total. */
+  const holdTotal = () => {
+    if (orderMarginPercent > 0 || q.subtotal === null) return
+    setValue(`items.${index}.final`, minorToInput(q.subtotal, currency.digits), { shouldDirty: true })
+    setValue(`items.${index}.margin`, null)
+  }
+
+  /** Load a saved product into this item. Editing the item afterwards never changes the product. */
+  const load = (p: CatalogProduct) => {
+    const set = (k: keyof ItemFormValues, val: unknown) => setValue(`items.${index}.${k}` as `items.${number}.size_id`, val as string, { shouldDirty: true })
+    set('product_id', p.product_id); set('variant_id', p.variant_id); set('color_id', p.color_id); set('gsm_id', p.gsm_id); set('fabric_id', p.fabric_id); set('size_id', p.size_id)
+    set('prints', p.prints.map((x) => {
+      const had = (v.prints ?? []).find((o) => o.print_location_id === x.print_location_id && o.print_size_id === x.print_size_id)
+      return { design_id: had?.design_id ?? '', print_size_id: x.print_size_id, print_location_id: x.print_location_id, art_source: had?.art_source }
+    }))
+    set('packing', p.packing.map((x) => ({ packing_item_id: x.packing_item_id, quantity: String(x.quantity) })))
+    set('catalog_product_id', p.id); set('price_touched', false); set('margin', null); set('margin_type', '')
+    set('final', p.final_price_minor === null ? null : minorToInput(p.final_price_minor, currency.digits))
+    set('price', minorToInput(p.price_minor, currency.digits))
+  }
+  const marginDefault = defaultMargin(v, pricing)
+  const marginType = v.margin_type || marginDefault.type
+  const costMinor = parseMoney(v.price, currency.digits)
+  const totalMinor = v.final === null ? null : parseMoney(v.final, currency.digits)
+  const marginText = v.margin ?? (v.final !== null ? (costMinor === null || totalMinor === null ? '' : marginFromTotal(costMinor, totalMinor, marginType, currency.digits))
+    : marginDefault.type === 'amount' ? minorToInput(marginDefault.value, currency.digits) : String(marginDefault.value))
+  const totalText = v.final ?? (q.subtotal === null ? '' : minorToInput(q.subtotal, currency.digits))
+  const changedFromDefault = v.final !== null || v.margin !== null
+  const makeDefault = () => {
+    const back = linked?.final_price_minor ?? null
+    setValue(`items.${index}.final`, back === null ? null : minorToInput(back, currency.digits), { shouldDirty: true })
+    setValue(`items.${index}.margin`, null, { shouldDirty: true }); setValue(`items.${index}.margin_type`, '')
+    setValue(`items.${index}.price_touched`, false)
+    if (def !== null) setValue(`items.${index}.price`, minorToInput(def, currency.digits), { shouldDirty: true })
+  }
 
   if (v.cancel) {
     return (
@@ -193,14 +244,6 @@ function ItemCard({ index, canRemoveNow, tables, control, register, setValue, er
     )
   }
   const productReg = reg('product_id'), variantReg = reg('variant_id')
-  const manualInput = (key: 'tshirt_manual' | 'print_manual' | 'packaging_manual', label: string, part: Part) =>
-    (part.state === 'missing' || part.state === 'manual') && (
-      <div className="manual-price">
-        {part.message && <p className="muted" role="status">{part.message}</p>}
-        <Field label={`${label} (${currency.code})`} inputMode="decimal" autoComplete="off" placeholder="0.00" error={err(key)} {...register(`items.${index}.${key}`)} />
-      </div>
-    )
-
   return (
     <fieldset className="card item-card">
       <legend className="sr-only">Item {index + 1}</legend>
@@ -214,15 +257,20 @@ function ItemCard({ index, canRemoveNow, tables, control, register, setValue, er
         {!open && <span className="panel__summary muted">{summary} · <strong>{q.subtotal !== null ? money(q.subtotal) : 'Price not complete'}</strong></span>}
       </div>
       <div className="item-card__body" hidden={!open}>
+      {!saved && pricing.products.some((p) => !p.archived_at) && (
+        <Select label="Start from a saved product (optional)" value="" onChange={(ev) => { const p = pricing.products.find((x) => x.id === ev.target.value); if (p) load(p) }}>
+          <option value="">Choose a product…</option>
+          {pricing.products.filter((p) => !p.archived_at).map((p) => <option key={p.id} value={p.id}>{p.name} · {money(p.price_minor)}</option>)}
+        </Select>
+      )}
       <h3 className="item-card__sub">Garment</h3>
       <div className="form-grid form-grid--3">
         <Select label="Category" error={err('product_id')} {...productReg}
-          onChange={(ev) => { void productReg.onChange(ev); clear('variant_id', 'size_id') }}>
+          onChange={(ev) => { void productReg.onChange(ev); clear('variant_id') }}>
           <option value="">Choose a category…</option>
           {pick(tables, 'products', v.product_id).map((r) => <option key={r.id} value={r.id}>{name(r)}</option>)}
         </Select>
-        <Select label="Type" error={err('variant_id')} disabled={!v.product_id} {...variantReg}
-          onChange={(ev) => { void variantReg.onChange(ev); clear('size_id') }}>
+        <Select label="Type" error={err('variant_id')} disabled={!v.product_id} {...variantReg}>
           <option value="">{v.product_id ? 'Choose a type…' : 'Choose a category first'}</option>
           {pick(tables, 'product_variants', v.variant_id, (r) => r.product_id === v.product_id).map((r) => <option key={r.id} value={r.id}>{name(r)}</option>)}
         </Select>
@@ -230,36 +278,27 @@ function ItemCard({ index, canRemoveNow, tables, control, register, setValue, er
           <option value="">None</option>
           {pick(tables, 'categories', v.category_id).map((r) => <option key={r.id} value={r.id}>{name(r)}</option>)}
         </Select>
-        <Select label="Size" error={err('size_id')} disabled={!v.variant_id} {...reg('size_id')}>
-          <option value="">{!v.variant_id ? 'Choose a type first' : 'Choose a size…'}</option>
-          {pick(tables, 'sizes', v.size_id, (r) => r.variant_id === v.variant_id && only('size')(r)).map((r) => <option key={r.id} value={r.id}>{String(r.label)}</option>)}
+        <Select label="Size" error={err('size_id')} {...reg('size_id')}>
+          <option value="">Choose a size…</option>
+          {pick(tables, 'sizes', v.size_id).map((r) => <option key={r.id} value={r.id}>{String(r.label)}</option>)}
         </Select>
         <Select label="Colour" error={err('color_id')} {...reg('color_id')}>
           <option value="">Choose a colour…</option>
-          {pick(tables, 'colors', v.color_id, only('color')).map((r) => <option key={r.id} value={r.id}>{name(r)}</option>)}
+          {pick(tables, 'colors', v.color_id).map((r) => <option key={r.id} value={r.id}>{name(r)}</option>)}
         </Select>
         <Select label="GSM" error={err('gsm_id')} {...reg('gsm_id')}>
           <option value="">Choose a GSM…</option>
-          {pick(tables, 'gsm_options', v.gsm_id, only('gsm')).map((r) => <option key={r.id} value={r.id}>{String(r.label)}</option>)}
+          {pick(tables, 'gsm_options', v.gsm_id).map((r) => <option key={r.id} value={r.id}>{String(r.label)}</option>)}
         </Select>
         <Select label="Fabric" error={err('fabric_id')} {...reg('fabric_id')}>
           <option value="">Choose a fabric…</option>
-          {pick(tables, 'fabrics', v.fabric_id, only('fabric')).map((r) => <option key={r.id} value={r.id}>{name(r)}</option>)}
+          {pick(tables, 'fabrics', v.fabric_id).map((r) => <option key={r.id} value={r.id}>{name(r)}</option>)}
         </Select>
         <Select label="Fabric importer (optional)" {...reg('importer_id')}>
           <option value="">Not specified</option>
           {pick(tables, 'importers', v.importer_id).map((r) => <option key={r.id} value={r.id}>{name(r)}</option>)}
         </Select>
       </div>
-      {offered !== null && (
-        <p className="muted" role="status">
-          {narrowed ? 'Showing only the sizes, colours, GSMs and fabrics that have a price for this type.' : 'Showing every option, including ones with no price (they need a manual price).'}{' '}
-          <button type="button" className="btn btn--small" onClick={() => setShowAll(!showAll)}>{narrowed ? 'Show all options' : 'Show priced options only'}</button>
-        </p>
-      )}
-      {v.variant_id && pick(tables, 'sizes', '', (r) => r.variant_id === v.variant_id).length === 0 &&
-        <p className="muted" role="status">No sizes are set up for this type yet. An admin can add them under Reference data.</p>}
-
       <div className="packing" role="group" aria-label={`Prints for item ${index + 1}`}>
         <h3 className="item-card__sub">Prints <InfoTip label="About prints">Add one row for every print on this shirt: the artwork, its print size and where it goes. Leave it empty for a plain shirt.</InfoTip></h3>
         {prints.map((p, pi) => {
@@ -267,7 +306,8 @@ function ItemCard({ index, canRemoveNow, tables, control, register, setValue, er
           const src: ArtworkSource = p.art_source ?? (art?.source as ArtworkSource | undefined) ?? 'in_house'
           const pe = e?.prints?.[pi]
           const at = `items.${index}.prints.${pi}` as const
-          const pick1 = (id: string) => { setValue(`${at}.design_id`, id, { shouldDirty: true, shouldValidate: !!pe?.design_id }); setValue(`${at}.print_size_id`, ''); setValue(`${at}.print_location_id`, '') }
+          // the print size and place are independent of the artwork, so changing it keeps both
+          const pick1 = (id: string) => setValue(`${at}.design_id`, id, { shouldDirty: true, shouldValidate: !!pe?.design_id })
           return (
             <div key={pi} className="print-line" role="group" aria-label={`Print ${pi + 1}`}>
               <span className="print-line__title" aria-hidden="true">Print {pi + 1}</span>
@@ -280,14 +320,13 @@ function ItemCard({ index, canRemoveNow, tables, control, register, setValue, er
                   onChange={(ev) => { if (ev.target.value === NEW_ARTWORK) { pick1(''); setAdding(pi) } else { void register(`${at}.design_id`).onChange(ev); setAdding(null); pick1(ev.target.value) } }}>
                   <ArtworkOptions source={src} tables={tables} phone={phone} selected={p.design_id} />
                 </Select>
-                <Select label="Print size" error={(pe?.print_size_id as Err)?.message} disabled={!p.design_id} {...register(`${at}.print_size_id`)}
-                  onChange={(ev) => { void register(`${at}.print_size_id`).onChange(ev); setValue(`${at}.print_location_id`, '') }}>
-                  <option value="">{p.design_id ? 'Choose a size…' : 'Choose an artwork first'}</option>
-                  {pick(tables, 'print_sizes', p.print_size_id, (r) => !!art && r.print_type_id === art.print_type_id).map((r) => <option key={r.id} value={r.id}>{name(r)}</option>)}
+                <Select label="Print size" error={(pe?.print_size_id as Err)?.message} {...register(`${at}.print_size_id`)}>
+                  <option value="">Choose a size…</option>
+                  {pick(tables, 'print_sizes', p.print_size_id).map((r) => <option key={r.id} value={r.id}>{name(r)}</option>)}
                 </Select>
-                <Select label="Location" error={(pe?.print_location_id as Err)?.message} disabled={!p.print_size_id} {...register(`${at}.print_location_id`)}>
-                  <option value="">{p.print_size_id ? 'Choose where…' : 'Choose a size first'}</option>
-                  {pick(tables, 'print_locations', p.print_location_id, (r) => r.print_size_id === p.print_size_id).map((r) => <option key={r.id} value={r.id}>{name(r)}</option>)}
+                <Select label="Location" error={(pe?.print_location_id as Err)?.message} {...register(`${at}.print_location_id`)}>
+                  <option value="">Choose where…</option>
+                  {pick(tables, 'print_locations', p.print_location_id).map((r) => <option key={r.id} value={r.id}>{name(r)}</option>)}
                 </Select>
                 <div className="line-row__end">
                   <button type="button" className="btn btn--icon btn--soft-danger" aria-label={`Remove print ${pi + 1}`} title="Remove" onClick={() => { setAdding(null); setValue(`items.${index}.prints`, prints.filter((_, j) => j !== pi), { shouldDirty: true }) }}><X size={16} aria-hidden="true" /></button>
@@ -314,27 +353,41 @@ function ItemCard({ index, canRemoveNow, tables, control, register, setValue, er
         {(tables.packing_items ?? []).some((r) => r.per_order !== true && !r.archived_at)
           ? <PackingPicker rows={tables.packing_items ?? []} perOrder={false} lines={packing} label={`Packing choices for item ${index + 1}`}
               errorAt={(i) => (e?.packing?.[i]?.quantity as Err)?.message}
-              onChange={(next) => setValue(`items.${index}.packing`, next, { shouldDirty: true, shouldValidate: !!e?.packing })} />
+              onChange={(next) => { holdTotal(); setValue(`items.${index}.packing`, next, { shouldDirty: true, shouldValidate: !!e?.packing }) }} />
           : <p className="muted">No packing items are set up yet. An admin can add them under Reference data.</p>}
       </div>
 
       {(v.design_option || v.design_id) && <p className="muted">Earlier design notes on this item: {[v.design_option, v.design_id && `ID ${v.design_id}`].filter(Boolean).join(' · ')}</p>}
 
-      <div className="price-box" aria-live="polite">
+      <div className="price-box">
         <h3 className="item-card__sub">Price</h3>
-        {manualInput('tshirt_manual', 'Manual t-shirt price', q.tshirt)}
-        {manualInput('print_manual', 'Manual print price', q.print)}
-        {manualInput('packaging_manual', 'Manual packaging price', q.packaging)}
-        {(q.needsReason || v.manual_reason) && (
-          <Field label="Reason for the manual price" autoComplete="off" error={err('manual_reason')} {...register(`items.${index}.manual_reason`)} />
-        )}
-        <dl className="totals__list">
-          <PartLine label="T-shirt" part={q.tshirt} money={money} />
-          <PartLine label="Print" part={q.print} money={money} />
-          <PartLine label="Packaging" part={q.packaging} money={money} />
-          <div className="totals__grand"><dt>Item price</dt><dd>{q.subtotal !== null ? money(q.subtotal) : 'Not complete yet'}</dd></div>
-        </dl>
-        {q.tshirt.state === 'saved' && <p className="muted">Prices are as saved on this order.<InfoTip label="About saved prices">Later price changes do not affect this order.</InfoTip></p>}
+        {linked && <p role="status"><span className="badge badge--house">Loaded from product catalogue</span> {linked.name}<span className="muted"> · changes here do not change the saved product</span></p>}
+        {!linked && match && <p role="status">A saved product matches: <strong>{match.name}</strong> ({money(match.price_minor)}). <button type="button" className="btn btn--small" onClick={() => load(match)}>Load product</button></p>}
+        <div className={`form-grid ${orderMarginPercent > 0 ? 'form-grid--3' : 'price-row'}`}>
+          <Field label={`${orderMarginPercent > 0 ? 'Item price' : 'Item cost'} (${currency.code})`} inputMode="decimal" autoComplete="off" placeholder="0.00" error={err('price')} value={v.price}
+            disabled={orderMarginPercent === 0 && def !== null}
+            onChange={(ev) => { setValue(`items.${index}.price_touched`, true); setValue(`items.${index}.price`, ev.target.value, { shouldDirty: true, shouldValidate: !!e?.price }) }} />
+          {orderMarginPercent > 0 ? null : (<>
+            <Select label="Margin type" value={marginType} onChange={(ev) => {
+              holdTotal(); setValue(`items.${index}.margin_type`, ev.target.value as 'percent' | 'amount', { shouldDirty: true }); setValue(`items.${index}.margin`, null) }}>
+              <option value="percent">Percentage (%)</option>
+              <option value="amount">Fixed amount ({currency.code})</option>
+            </Select>
+            <Field label={marginType === 'amount' ? `Margin (${currency.code})` : 'Margin (%)'} inputMode="decimal" autoComplete="off" value={marginText} error={err('margin')}
+              onChange={(ev) => {
+                setValue(`items.${index}.margin_type`, marginType); setValue(`items.${index}.margin`, ev.target.value, { shouldDirty: true }); setValue(`items.${index}.final`, null) }} />
+            <Field label={`Item total (${currency.code})`} inputMode="decimal" autoComplete="off" placeholder="0.00" error={err('final')} value={totalText}
+              onChange={(ev) => { setValue(`items.${index}.final`, ev.target.value, { shouldDirty: true, shouldValidate: !!e?.final }); setValue(`items.${index}.margin`, null) }} />
+          </>)}
+        </div>
+        {cost && (cost.missing.length > 0
+          ? <WarningNotice title="Cost is not complete">No purchase cost is recorded for {cost.missing.join(', ')}. {v.price.trim() === '' && 'Type the item cost.'}</WarningNotice>
+          : null)}
+        {changedFromDefault && orderMarginPercent === 0 && <p><button type="button" className="btn btn--small" onClick={makeDefault}>Make default</button></p>}
+        {orderMarginPercent > 0 && <dl className="totals__list" aria-live="polite">
+          <div className="totals__grand"><dt>Item total</dt><dd>{q.subtotal !== null ? money(q.subtotal) : 'Not complete yet'}</dd></div>
+        </dl>}
+        {complete && !match && <label className="check"><input type="checkbox" {...register(`items.${index}.save_as_product`)} /> Save as product</label>}
       </div>
       <button type="button" className="btn btn--small btn--soft-danger item-card__remove" onClick={onRemove} disabled={!canRemoveNow}>
         <Trash2 size={14} aria-hidden="true" />{saved ? `Cancel item ${index + 1}` : `Remove item ${index + 1}`}
@@ -344,9 +397,9 @@ function ItemCard({ index, canRemoveNow, tables, control, register, setValue, er
   )
 }
 
-export function OrderForm({ mode, defaults, tables, currency, marginPercent, today, onSubmit, onCancel, itemsLocked = false, legacy = false, courierSaved, extrasSaved, stock, recognizeCustomers = false }: Props) {
+export function OrderForm({ mode, defaults, tables, currency, pricing = NO_PRICING, orderMarginPercent = 0, today, onSubmit, onCancel, itemsLocked = false, legacy = false, courierSaved, extrasSaved, stock, recognizeCustomers = false }: Props) {
   const editing = mode === 'edit'
-  const schema = useMemo(() => makeOrderSchema({ minorDigits: currency.digits, tables, today, editing, legacy, courierSaved, extrasSaved }), [currency.digits, tables, today, editing, legacy, courierSaved, extrasSaved])
+  const schema = useMemo(() => makeOrderSchema({ minorDigits: currency.digits, tables, today, editing, legacy, courierSaved, extrasSaved, pricing, orderMarginPercent }), [currency.digits, tables, today, editing, legacy, courierSaved, extrasSaved, pricing, orderMarginPercent])
   const { register, control, handleSubmit, setValue, formState: { errors, isSubmitting, submitCount } } = useForm<OrderFormValues>({
     defaultValues: defaults,
     resolver: zodResolver(schema) as unknown as Resolver<OrderFormValues>,
@@ -360,15 +413,15 @@ export function OrderForm({ mode, defaults, tables, currency, marginPercent, tod
   const active = items.filter((i) => !i?.cancel)
   const courierInput = { partner: w.courier_partner_id ?? '', lane: w.courier_lane_id ?? '', category: w.courier_category_id ?? '', weight: w.weight_kg ?? '', override: w.courier_override ?? '', reason: w.courier_reason ?? '' }
   const courier = quoteCourier(courierInput, tables, currency.digits, courierSaved)
-  const extras = quoteExtras(w.extra_packing ?? [], w.extra_packing_manual ?? '', tables, currency.digits, extrasSaved)
-  const quote = quoteOrder(active.map((i) => quoteItem(i, tables, currency.digits)), marginPercent, courier, extras)
+  const extras = quoteExtras(w.extra_packing ?? [], w.extra_packing_manual ?? null, tables, pricing.costs, currency.digits, extrasSaved)
+  const quote = quoteOrder(active.map((i) => quoteItem(i, pricing, currency.digits, orderMarginPercent)), orderMarginPercent, courier, extras,
+    { type: w.discount_type ?? 'percent', value: w.discount ?? '', digits: currency.digits })
   const extraLines = w.extra_packing ?? []
   const perOrderAll = pick(tables, 'packing_items', '', (r) => r.per_order === true)
   const hasProblems = Object.keys(errors).length > 0
   /** Reopen a collapsed panel after a submit that found problems inside it. */
   const revealIf = (...keys: (keyof OrderFormValues)[]) => (keys.some((k) => errors[k]) ? submitCount : 0)
   const plural = (n: number, one: string) => `${n} ${one}${n === 1 ? '' : 's'}`
-  void courierKey
 
   const submit = handleSubmit(async (v) => {
     setServerError(null)
@@ -431,7 +484,7 @@ export function OrderForm({ mode, defaults, tables, currency, marginPercent, tod
             {itemsLocked && <p className="notice">Items cannot be changed while the order is Ready or Dispatched. Move it back to In progress first. You can still edit the order details and courier.</p>}
             <fieldset disabled={itemsLocked} className="bare">
               {fields.map((f, i) => (
-                <ItemCard key={f.id} index={i} tables={tables} control={control} register={register} setValue={setValue} errors={errors} currency={currency} stock={stock} phone={w.contact_number ?? ''} customerName={w.customer_name ?? ''}
+                <ItemCard key={f.id} index={i} pricing={pricing} orderMarginPercent={orderMarginPercent} tables={tables} control={control} register={register} setValue={setValue} errors={errors} currency={currency} stock={stock} phone={w.contact_number ?? ''} customerName={w.customer_name ?? ''}
                   canRemoveNow={active.length > 1 || !!items[i]?.cancel}
                   onRemove={() => (items[i]?.id ? setValue(`items.${i}.cancel`, true) : remove(i))} />
               ))}
@@ -444,22 +497,14 @@ export function OrderForm({ mode, defaults, tables, currency, marginPercent, tod
           </Panel>
 
           <Panel id="xp" title="Extra packing for this order" summary={extraLines.length ? plural(extraLines.length, 'line') : 'None'}
-            reveal={revealIf('extra_packing', 'extra_packing_manual', 'extra_packing_reason')}
-            aside={<InfoTip label="About extra packing">Packing used once for the whole order, such as the courier bag, however many items there are. Packing that goes with each item (tags, ziplock bags) is on the item. The margin is not added to extra packing.</InfoTip>}>
+            reveal={revealIf('extra_packing')}
+            aside={<InfoTip label="About extra packing">Packing used once for the whole order, such as the courier bag, however many items there are. Packing that goes with each item (tags, ziplock bags) is on the item. Change its price under Totals.</InfoTip>}>
             <div className="stack">
             {perOrderAll.length === 0
               ? <p className="muted" role="status">No packing item is set up as "once per order" yet, so there is nothing to add here. In Reference data, under Packing items, tick "Once per order" on the courier bag (each size is its own item).</p>
               : <PackingPicker rows={tables.packing_items ?? []} perOrder lines={extraLines} label="Extra packing choices"
                   errorAt={(i) => (errors.extra_packing?.[i]?.quantity as Err)?.message}
                   onChange={(next) => setValue('extra_packing', next, { shouldDirty: true, shouldValidate: !!errors.extra_packing })} />}
-            {(extras.part.state === 'missing' || extras.part.state === 'manual') && (
-              <div className="manual-price">
-                {extras.part.message && <p className="muted" role="status">{extras.part.message}</p>}
-                <Field label={`Manual extra packing price (${currency.code})`} inputMode="decimal" autoComplete="off" error={errors.extra_packing_manual?.message} {...register('extra_packing_manual')} />
-                {extras.part.state === 'manual' && <Field label="Reason for the manual extra packing price" autoComplete="off" error={errors.extra_packing_reason?.message} {...register('extra_packing_reason')} />}
-              </div>
-            )}
-            {extraLines.length > 0 && <p>Extra packing: <strong>{extras.part.minor !== null ? money(extras.part.minor) : 'No price'}</strong>{extras.part.state === 'manual' ? ' (manual)' : ''}</p>}
             </div>
           </Panel>
 
@@ -490,15 +535,27 @@ export function OrderForm({ mode, defaults, tables, currency, marginPercent, tod
             </p>
           </Panel>
 
-          <section className="card totals" aria-labelledby="tot-title" role="status" aria-live="polite">
-            <h2 id="tot-title">Totals <InfoTip label="About totals">{editing ? 'This order keeps the margin it was saved with.' : 'The margin is saved on the order when you create it.'}</InfoTip></h2>
+          <section className="card totals" aria-labelledby="tot-title">
+            <h2 id="tot-title">Totals <InfoTip label="About totals">Each item total already includes its margin. The extra packing price is filled from the items chosen above; change it, or set it to 0, if you charge differently. The discount comes off items and extra packing, not the courier charge.</InfoTip></h2>
             <dl className="totals__list">
               <div><dt>Subtotal ({active.length} {active.length === 1 ? 'item' : 'items'})</dt><dd>{money(quote.subtotal)}</dd></div>
-              {extraLines.length > 0 && <div><dt>Extra packing</dt><dd>{money(quote.extras)}</dd></div>}
-              <div><dt>Margin ({marginPercent}%)</dt><dd>{money(quote.margin)}</dd></div>
+              <div className="totals__edit"><dt>Extra packing</dt><dd>
+                <input aria-label={`Extra packing price (${currency.code})`} inputMode="decimal" autoComplete="off" placeholder="0.00" aria-invalid={errors.extra_packing_manual ? true : undefined}
+                  value={w.extra_packing_manual ?? (extras.auto === null ? '' : minorToInput(extras.auto, currency.digits))}
+                  onChange={(ev) => setValue('extra_packing_manual', ev.target.value, { shouldDirty: true, shouldValidate: !!errors.extra_packing_manual })} />
+              </dd></div>
+              {orderMarginPercent > 0 && <div><dt>Margin ({orderMarginPercent}%, saved on this order)</dt><dd>{money(quote.margin)}</dd></div>}
+              <div className="totals__edit"><dt>Discount</dt><dd>
+                <select aria-label="Discount type" {...register('discount_type')}><option value="percent">%</option><option value="amount">{currency.code}</option></select>
+                <input aria-label={w.discount_type === 'amount' ? `Discount (${currency.code})` : 'Discount (%)'} inputMode="decimal" autoComplete="off" placeholder="0" aria-invalid={errors.discount ? true : undefined} {...register('discount')} />
+                <span className="totals__off">− {money(quote.discount)}</span>
+              </dd></div>
               <div><dt>Courier charge</dt><dd>{money(quote.courier)}</dd></div>
-              <div className="totals__grand"><dt>Order total</dt><dd>{money(quote.total)}</dd></div>
+              <div className="totals__grand" role="status"><dt>Order total</dt><dd>{money(quote.total)}</dd></div>
             </dl>
+            {errors.extra_packing_manual?.message && <p className="field__error" role="alert">{errors.extra_packing_manual.message}</p>}
+            {errors.discount?.message && <p className="field__error" role="alert">{errors.discount.message}</p>}
+            {extras.auto === null && <WarningNotice title="Extra packing has no cost yet">{extras.missing}</WarningNotice>}
             {!quote.complete && <p className="muted">Some prices or the courier charge are not complete yet, so the total is not final.</p>}
           </section>
         </>

@@ -15,9 +15,9 @@ export function MeasurementsGrid({ data, isAdmin }: { data: RefData; isAdmin: bo
   const [saved, setSaved] = useState(false)
   const m = useRefMutation()
 
-  const sizes = (t.sizes ?? []).filter((s) => s.variant_id === variantId && !s.archived_at).sort((a, b) => Number(a.sort_order) - Number(b.sort_order))
+  const sizes = (variantId ? t.sizes ?? [] : []).filter((s) => !s.archived_at).sort((a, b) => Number(a.sort_order) - Number(b.sort_order))
   const types = (t.measurement_types ?? []).filter((x) => !x.archived_at).sort((a, b) => Number(a.sort_order) - Number(b.sort_order))
-  const existing = (s: Row, ty: Row) => (t.measurements ?? []).find((x) => x.size_id === s.id && x.type_id === ty.id && !x.archived_at)
+  const existing = (s: Row, ty: Row) => (t.measurements ?? []).find((x) => x.variant_id === variantId && x.size_id === s.id && x.type_id === ty.id && !x.archived_at)
   const key = (s: Row, ty: Row) => `${s.id}:${ty.id}`
   const shown = (s: Row, ty: Row) => cells[key(s, ty)] ?? (existing(s, ty) ? formatInches(Number(existing(s, ty)!.value_in)) : '')
 
@@ -40,7 +40,7 @@ export function MeasurementsGrid({ data, isAdmin }: { data: RefData; isAdmin: bo
     setErrors(errs)
     if (Object.keys(errs).length) return
     try {
-      if (upserts.length) await m.mutateAsync({ op: 'upsert', table: 'measurements', values: upserts, onConflict: 'size_id,type_id' })
+      if (upserts.length) await m.mutateAsync({ op: 'upsert', table: 'measurements', values: upserts, onConflict: 'variant_id,size_id,type_id' })
       for (const c of clears) await m.mutateAsync({ op: 'update', table: 'measurements', id: c.id, values: { archived_at: new Date().toISOString() } })
       setCells({}); setSaved(true)
     } catch (e) { setError((e as Error).message) }
@@ -58,7 +58,7 @@ export function MeasurementsGrid({ data, isAdmin }: { data: RefData; isAdmin: bo
       </div>
       {error && <p role="alert" className="form-error">{error}</p>}
       {saved && <p role="status" className="notice">Measurements saved.</p>}
-      {variantId && sizes.length === 0 && <div className="card state"><p className="muted">This product type has no sizes yet. Add sizes on the Sizes tab first.</p></div>}
+      {variantId && sizes.length === 0 && <div className="card state"><p className="muted">There are no sizes yet. Add them on the Sizes tab first.</p></div>}
       {variantId && sizes.length > 0 && (
         <>
           <div className="table-wrap">

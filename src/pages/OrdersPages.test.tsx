@@ -55,6 +55,7 @@ const item = (n: number, status = 'todo', over = {}) => ({
   category_id: null, product_id: 'p1', variant_id: 'v1', size_id: 'z1', gsm_id: 'g1', fabric_id: 'f1', importer_id: null,
   prints: [{ design_id: 'd1', design_name: 'Artwork One', print_type_id: 'pt1', print_size_id: 'ps1', print_location_id: 'pl1', unit_price_minor: 23000 }], packing: [{ packing_item_id: 'k1', name: 'Bag', quantity: 2, unit_price_minor: 1000 }],
   tshirt_price_minor: 100000, print_price_minor: 23000, packaging_price_minor: 2000, tshirt_manual_minor: null, print_manual_minor: null, packaging_manual_minor: null, manual_reason: null,
+  unit_price_minor: 100000, margin_type: 'percent', margin_value: 25, cost_minor: 90000, catalog_product_id: null,
   design_option: null, design_id: null, design_source: 'custom', status, done_at: null, cancelled_at: null, ...over,
 })
 const legacyItem = (n: number) => item(n, 'todo', { style_id: 's1', audience: 'adult', size_label: 'M', product_id: null, variant_id: null, size_id: null, gsm_id: null, fabric_id: null, prints: [], packing: [], tshirt_price_minor: null, print_price_minor: null, packaging_price_minor: null })
@@ -160,7 +161,9 @@ describe('OrderDetailPage', () => {
     expect(rows[0]).toHaveTextContent('Type One')
     expect(rows[0]).toHaveTextContent('Sand · M · 180 GSM · Fabric One')
     expect(rows[0]).toHaveTextContent('Prints: Artwork One · Small · Front')
-    expect(rows[0]).toHaveTextContent('T-shirt LKR 1,000.00 · Print LKR 230.00 · Packaging LKR 20.00')
+    expect(rows[0]).toHaveTextContent('LKR 1,250.00')
+    expect(rows[0]).toHaveTextContent('Price LKR 1,000.00 + margin 25%')
+    expect(rows[0]).not.toHaveTextContent('T-shirt LKR')
     expect(rows[0]).toHaveTextContent('Bag × 2')
     expect(screen.getByText('Subtotal').nextSibling).toHaveTextContent('LKR 2,500.00')
     expect(screen.getByText('Margin (30%)').nextSibling).toHaveTextContent('LKR 750.00')
@@ -170,10 +173,11 @@ describe('OrderDetailPage', () => {
     expect(screen.getByRole('link', { name: 'Edit order' })).toHaveAttribute('href', '/orders/o1/edit')
   })
 
-  it('flags manual prices, with the reason, and a manual courier charge', async () => {
-    detail({ courier_source: 'override', courier_reason: 'Hand delivery' }, [item(1, 'todo', { tshirt_manual_minor: 100000, manual_reason: 'Quoted by phone' })])
-    expect(await screen.findByText(/T-shirt LKR 1,000.00 \(manual\)/)).toBeInTheDocument()
+  it('marks items loaded from the catalogue, keeps an old manual-price reason, and flags a manual courier charge', async () => {
+    detail({ courier_source: 'override', courier_reason: 'Hand delivery', margin_percent: 0, margin_minor: 0 }, [item(1, 'todo', { catalog_product_id: 'cat1', manual_reason: 'Quoted by phone' })])
+    expect(await screen.findByText('Loaded from product catalogue')).toBeInTheDocument()
     expect(screen.getByText(/Manual price reason: Quoted by phone/)).toBeInTheDocument()
+    expect(screen.queryByText(/^Margin/)).not.toBeInTheDocument()
     expect(screen.getByText('Courier charge (manual)')).toBeInTheDocument()
     expect(screen.getByText(/Reason: Hand delivery/)).toBeInTheDocument()
   })

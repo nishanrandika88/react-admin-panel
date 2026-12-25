@@ -2,6 +2,19 @@
 
 Newest first. Planning detail lives in [PLAN.md](PLAN.md) and [SCHEMA.md](SCHEMA.md).
 
+## Reusable products and per-item pricing (2026-12-25)
+
+Migrations `20261225000100_independent_sizes_locations.sql` and `20261225000200_product_pricing.sql`. Replaces the t-shirt and print price lists, and the order-level margin, for new orders.
+
+- **Sizes and print locations are shared lists.** Sizes no longer belong to a type, nor locations to a print size. Rows with the same name were merged and every reference repointed. Measurements stay per type.
+- **Cost** = average price paid on receipts for the blank garment, each print (by print size, across all artworks) and the packing. A component never received with a cost has no cost: the price is then typed, never guessed.
+- **Item price** = one price (defaults to the loaded product's price, else the cost) plus a margin: a markup on that price, or a fixed amount. Default margin: the loaded product's, else Settings. Ticking packaging never changes a price already filled in.
+- **Products** (`catalog_products`, page `/catalog`) match an order item on type, colour, GSM, fabric, size and each print's size and location. Artwork and packaging are not part of the match. An unmatched item has "Save as product", ticked by default. Editing an order item never changes the product. Staff can add products from an order; only admins edit them.
+- **Orders** have no margin of their own. Orders saved earlier keep their order margin and totals; their items carry none.
+- **Extra packing** is charged at the average purchase cost of the chosen items and can be replaced by any amount, including 0. With no recorded cost the amount is typed.
+- **No price list.** The Price list page (packing prices and price history) is removed. The old price tables and their audit history stay in the database, unused.
+- The old price tables remain in the database (history) but are no longer read for new orders. Staff can see component costs.
+
 ## Upgrade 2 — Recipes, transfer stock, reservations and availability (2026-12-19, not yet merged)
 
 Migration `20261219000200_recipes_reservations.sql`. Legacy (attribute-based) order lines, their prices and their stock numbers are unchanged; the whole existing orders/inventory/hardening test set still passes.
@@ -537,3 +550,10 @@ Migration `20261221000400_order_contact_numbers.sql`.
 ## Colours and suppliers can be arranged (migration 20261221000700)
 
 - **Suppliers** already had a `sort_order` column; the Reference data screen just did not offer dragging. **Colours** had none, so the migration adds it and numbers the existing colours A to Z (kept out of the audit log). The order set by dragging is the order colours are offered on orders and in the catalogue.
+
+## Editable final price and order discount (migration 20261225000500)
+
+- **The final price can be typed** on a product and on an order item. It is then kept exactly: changing packing or other parts changes the cost and the margin, not the price. "Make default" goes back to cost plus the default margin.
+- **The cost box is locked** when purchase costs are known. It can be typed only when a purchase cost is missing, so that a price can still be saved.
+- **A final price below cost is blocked.**
+- **Order discount** is an amount or a percentage off items plus extra packing, never off the courier charge. It and the extra packing price are edited directly in the Totals rows.

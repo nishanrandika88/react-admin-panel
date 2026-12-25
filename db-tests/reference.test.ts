@@ -54,13 +54,12 @@ describe('seed: only the owner-listed reference data', () => {
     expect(by('chest width')).toEqual([20, 21, 22, 23])
     expect(by('body length')).toEqual([27.5, 28.5, 29.5, 30.5])
     expect(by('sleeve length')).toEqual([9, 9.375, 9.625, 10.625])
-    const v = await one<{ product: string; variant: string }>('select p.name product, v.name variant from public.sizes z join public.product_variants v on v.id=z.variant_id join public.products p on p.id=v.product_id limit 1')
+    const v = await one<{ product: string; variant: string }>('select p.name product, v.name variant from public.sizes z cross join public.product_variants v join public.products p on p.id=v.product_id where exists (select 1 from public.measurements m where m.size_id=z.id and m.variant_id=v.id) limit 1')
     expect(v).toEqual({ product: 't-shirt', variant: 'oversize' })
   })
-  it('print sizes A2-A6 per real print type, five locations each, none for "no print"', async () => {
-    expect((await rows('select 1 from public.print_sizes')).length).toBe(15)
-    expect((await rows('select 1 from public.print_locations')).length).toBe(75)
-    expect(await rows("select 1 from public.print_sizes z join public.print_types t on t.id=z.print_type_id where t.is_none")).toHaveLength(0)
+  it('five shared print sizes (A2-A6) and five shared locations', async () => {
+    expect((await rows<{ name: string }>('select name from public.print_sizes order by name')).map((r) => r.name)).toEqual(['A2', 'A3', 'A4', 'A5', 'A6'])
+    expect((await rows('select 1 from public.print_locations')).length).toBe(5)
   })
   it('no price exists anywhere except the owner\'s domestic courier example; air is empty', async () => {
     expect(await rows('select 1 from public.tshirt_prices')).toHaveLength(0)
@@ -176,22 +175,21 @@ describe('price tables', () => {
     await as(admin, 'update public.tshirt_prices set archived_at=now()')
     await insert(k, 200000)
   })
-  it('rejects negative prices and a size from a different product type', async () => {
+  it('rejects negative prices; a size goes with any product type', async () => {
     const k = await key()
     await fails(insert(k, -1), /check/)
     const other = await one<{ id: string }>("select id from public.product_variants where name='raglan'")
-    await fails(as(admin, 'insert into public.tshirt_prices (product_id,variant_id,color_id,gsm_id,fabric_id,size_id,price_minor) values ($1,$2,$3,$4,$5,$6,1)',
-      [k.v.product_id, other.id, k.color, k.gsm, k.fabric, k.size]), /foreign key/)
+    await as(admin, 'insert into public.tshirt_prices (product_id,variant_id,color_id,gsm_id,fabric_id,size_id,price_minor) values ($1,$2,$3,$4,$5,$6,1)',
+      [(await one<{ product_id: string }>('select product_id from public.product_variants where id=$1', [other.id])).product_id, other.id, k.color, k.gsm, k.fabric, k.size])
   })
-  it('print price per print type + size; location is not part of the key; "no print" has no sizes', async () => {
+  it('print price per print type + size; location is not part of the key; a size goes with any type', async () => {
     const dtf = await id('print_types', 'name', 'DTF')
-    const a4 = (await one<{ id: string }>('select id from public.print_sizes where print_type_id=$1 and name=$2', [dtf, 'A4'])).id
+    const a4 = (await one<{ id: string }>("select id from public.print_sizes where name='A4'")).id
     await as(admin, 'insert into public.print_prices (print_type_id,print_size_id,price_minor) values ($1,$2,50000)', [dtf, a4])
     await fails(as(admin, 'insert into public.print_prices (print_type_id,print_size_id,price_minor) values ($1,$2,60000)', [dtf, a4]), /duplicate/)
     const puff = await id('print_types', 'name', 'puff print')
-    await fails(as(admin, 'insert into public.print_prices (print_type_id,print_size_id,price_minor) values ($1,$2,1)', [puff, a4]), /foreign key/)
-    const none = await id('print_types', 'name', 'no print')
-    await fails(as(admin, "insert into public.print_sizes (print_type_id,name) values ($1,'A4')", [none]), /no print/)
+    await as(admin, 'insert into public.print_prices (print_type_id,print_size_id,price_minor) values ($1,$2,1)', [puff, a4])
+    await fails(as(admin, "insert into public.print_sizes (name) values ('a4')"), /duplicate/)
   })
   it('courier rate: one row per partner + lane + category, non-negative', async () => {
     const [p, l, c] = [await id('courier_partners', 'name', 'FADAR'), await id('courier_lanes', 'name', 'air'), await id('courier_categories', 'name', 'suburbs')]

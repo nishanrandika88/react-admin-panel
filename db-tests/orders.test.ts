@@ -24,36 +24,33 @@ beforeEach(async () => {
   inactive = await addUser(db, { username: 'ian', email: 'ian@example.test', active: false })
   const variant = await one<{ id: string; product_id: string }>("select id, product_id from public.product_variants where name='oversize'")
   const dtf = await idOf('print_types', 'name', 'DTF')
-  const a4 = (await one<{ id: string }>('select id from public.print_sizes where print_type_id=$1 and name=$2', [dtf, 'A4'])).id
+  const a4 = (await one<{ id: string }>("select id from public.print_sizes where name='A4'")).id
   const design = (await db.query<{ id: string }>("insert into public.designs (name, print_type_id) values ('Test Artwork', $1) returning id", [dtf])).rows[0]!.id
   R = {
     product: variant.product_id, variant: variant.id, white: await idOf('colors', 'name', 'White'), black: await idOf('colors', 'name', 'Black'),
     gsm190: await idOf('gsm_options', 'label', '190'), gsm220: await idOf('gsm_options', 'label', '220'), cotton: await idOf('fabrics', 'name', 'cotton'),
     S: await idOf('sizes', 'label', 'S'), M: await idOf('sizes', 'label', 'M'), L: await idOf('sizes', 'label', 'L'),
     dtf, a4, design, none: await idOf('print_types', 'name', 'no print'),
-    loc: (await one<{ id: string }>("select id from public.print_locations where print_size_id=$1 and name='left chest'", [a4])).id,
+    loc: await idOf('print_locations', 'name', 'left chest'),
     fadar: await idOf('courier_partners', 'name', 'FADAR'), domestic: await idOf('courier_lanes', 'name', 'domestic'), air: await idOf('courier_lanes', 'name', 'air'),
     colombo: await idOf('courier_categories', 'name', 'Colombo 1-15'), zip: await idOf('packing_items', 'name', 'ziplock bag'), tag: await idOf('packing_items', 'name', 'cloth tag'),
   }
-  // the admin-entered prices the tests rely on (placeholders, not business data)
-  const price = (size: string, minor: number) => db.query(
-    'insert into public.tshirt_prices (product_id,variant_id,color_id,gsm_id,fabric_id,size_id,price_minor) values ($1,$2,$3,$4,$5,$6,$7)',
-    [R.product, R.variant, R.white, R.gsm190, R.cotton, size, minor])
-  await price(R.S!, 150000); await price(R.M!, 160000)
-  await db.query('insert into public.print_prices (print_type_id,print_size_id,price_minor) values ($1,$2,50000)', [R.dtf, R.a4])
-  await db.query('update public.packing_items set unit_price_minor=2000 where id=$1', [R.zip])
 })
 
 const orderJson = (o: Row = {}) => ({
   customer_name: 'Test Customer', address: '1 Placeholder Rd', contact_number: '+94 71 234 5678', payment_type: 'paid',
   courier_partner_id: R.fadar, courier_lane_id: R.domestic, courier_category_id: R.colombo, weight_kg: 1, ...o,
 })
-/** A catalog item: White oversize cotton 190gsm, size S, DTF A4 left chest. Price = 1500.00 + 500.00 = 2000.00 */
+/** A catalog item: White oversize cotton 190gsm, size S, DTF A4 left chest, typed at 2000.00 with no margin */
 const itemJson = (o: Row = {}) => ({
   product_id: R.product, variant_id: R.variant, color_id: R.white, gsm_id: R.gsm190, fabric_id: R.cotton, size_id: R.S,
-  prints: [{ design_id: R.design, print_size_id: R.a4, print_location_id: R.loc }], design_source: 'custom', ...o,
+  prints: [{ design_id: R.design, print_size_id: R.a4, print_location_id: R.loc }], design_source: 'custom',
+  unit_price_minor: 200000, margin_type: 'amount', margin_value: 0, ...o,
 })
-const noPrint = (o: Row = {}) => itemJson({ prints: [], ...o })
+/** Without a print: typed at 1500.00, or 1600.00 for size M */
+const noPrint = (o: Row = {}) => itemJson({ prints: [], unit_price_minor: o.size_id === R.M ? 160000 : 150000, ...o })
+/** No price or margin typed: the database works them out */
+const auto = (o: Row = {}) => itemJson({ unit_price_minor: null, margin_type: null, margin_value: null, ...o })
 
 async function save(user: string, order: unknown, items: unknown[], orderId: string | null = null, stamp: string | null = null) {
   return asUser(db, user, async () =>
@@ -71,153 +68,142 @@ const fails = async (p: Promise<unknown>, msg?: RegExp) => {
 const setStatus = (user: string, id: string, status: string, extra = '') => as(user, `update public.orders set status='${status}'${extra} where id=$1`, [id])
 const n = (v: unknown) => Number(v)
 
-describe('pricing: item = t-shirt + print + packaging; order = subtotal + margin + courier', () => {
-  it('prices an order from the tables and stores the breakdown', async () => {
-    const id = await create([itemJson(), noPrint({ size_id: R.M })])
-    const [a, b] = await items(id)
-    expect([n(a!.tshirt_price_minor), n(a!.print_price_minor), n(a!.packaging_price_minor), n(a!.price_minor)]).toEqual([150000, 50000, 0, 200000])
-    expect([n(b!.tshirt_price_minor), n(b!.print_price_minor), n(b!.price_minor)]).toEqual([160000, 0, 160000])   // "no print" costs 0
+/** What was paid on stock receipts: blank S 1000.00 and 1200.00 (average 1100.00), an A4 transfer 300.00, a bag 10.00 */
+async function buy() {
+  const blank = (cost: number) => db.query(
+    "insert into public.stock_movements (kind,movement_type,quantity,unit_cost_minor,product_id,variant_id,color_id,gsm_id,fabric_id,size_id) values ('blank','receipt',5,$1,$2,$3,$4,$5,$6,$7)",
+    [cost, R.product, R.variant, R.white, R.gsm190, R.cotton, R.S])
+  await blank(100000); await blank(120000)
+  await db.query("insert into public.transfer_movements (design_id,print_size_id,movement_type,quantity,unit_cost_minor) values ($1,$2,'receipt',5,30000)", [R.design, R.a4])
+  await db.query("insert into public.stock_movements (kind,movement_type,quantity,unit_cost_minor,packing_item_id) values ('packing','receipt',10,1000,$1)", [R.zip])
+}
+const priced = async (id: string) => {
+  const it = (await items(id))[0]!
+  return { cost: n(it.cost_minor), unit: n(it.unit_price_minor), type: it.margin_type, margin: n(it.margin_value), price: n(it.price_minor) }
+}
+const addProduct = async (o: Row = {}) => (await as<{ id: string }>(admin,
+  `insert into public.catalog_products (name,product_id,variant_id,color_id,gsm_id,fabric_id,size_id,prints,price_minor,margin_type,margin_value,match_key)
+   values ('Saved tee',$1,$2,$3,$4,$5,$6,$7::jsonb,$8,$9,$10,'-') returning id`,
+  [R.product, R.variant, R.white, R.gsm190, R.cotton, R.S, JSON.stringify([{ print_size_id: R.a4, print_location_id: R.loc }]),
+    o.price ?? 180000, o.type ?? 'percent', o.value ?? 50])).rows[0]!.id
+
+describe('pricing: item = price + margin; price defaults to the purchase cost', () => {
+  it('starts from the average purchase cost and the margin from Settings', async () => {
+    await buy()
+    const id = await create([auto({ packing: [{ packing_item_id: R.zip, quantity: 2 }] })])
+    expect(await priced(id)).toEqual({ cost: 142000, unit: 142000, type: 'percent', margin: 30, price: 184600 })
     const o = await row(id)
-    expect(o.pricing_mode).toBe('catalog')
-    expect(n(o.items_total_minor)).toBe(360000)                       // subtotal
-    expect(n(o.margin_percent)).toBe(30)
-    expect(n(o.margin_minor)).toBe(108000)                            // 30% of subtotal
-    expect(n(o.courier_charge_minor)).toBe(40000)                     // first kg, 1 kg parcel
-    expect(n(o.order_total_minor)).toBe(360000 + 108000 + 40000)
-    expect(o.courier_source).toBe('rate')
-    expect(o.display_id).toBe('ORD-000001')
-    expect(o.created_by).toBe(staff)
+    expect([n(o.items_total_minor), n(o.margin_percent), n(o.margin_minor), n(o.order_total_minor)]).toEqual([184600, 0, 0, 184600 + 40000])
   })
-  it('packaging is the sum of unit price x quantity, snapshotted with names and prices', async () => {
-    await db.query('update public.packing_items set unit_price_minor=500 where id=$1', [R.tag])
-    const id = await create([noPrint({ packing: [{ packing_item_id: R.zip, quantity: 2 }, { packing_item_id: R.tag, quantity: 3 }] })])
+  it('a fixed global margin is added as an amount', async () => {
+    await buy()
+    await db.query("update public.app_settings set margin_type='amount', margin_amount_minor=25000")
+    expect(await priced(await create([auto()]))).toMatchObject({ unit: 140000, type: 'amount', price: 165000 })
+  })
+  it('a typed price and margin win over the defaults, and a percentage margin is rounded half-up', async () => {
+    const id = await create([noPrint({ unit_price_minor: 335, margin_type: 'percent', margin_value: 30 })])
+    expect((await priced(id)).price).toBe(436)                        // 30% of 335 = 100.5 -> 101
+  })
+  it('without a recorded purchase cost the price has to be typed', async () => {
+    await fails(create([auto()]), /No purchase cost is recorded for the blank garment, a A4 print\. Enter the item price/)
+    await fails(create([noPrint({ unit_price_minor: -1 })]), /check/)
+    await fails(create([noPrint({ margin_type: 'percent', margin_value: 1001 })]), /at most 1000|check/)
+  })
+  it('neither the artwork nor the packing changes the price', async () => {
+    await buy()
+    const id = await create([auto()])
     const [it] = await items(id)
-    expect(n(it!.packaging_price_minor)).toBe(2 * 2000 + 3 * 500)
-    expect(n(it!.price_minor)).toBe(150000 + 5500)
-    expect(it!.packing).toEqual(expect.arrayContaining([{ packing_item_id: R.zip, name: 'ziplock bag', quantity: 2, unit_price_minor: 2000 }]))
+    const other = (await db.query<{ id: string }>("insert into public.designs (name, print_type_id) values ('Other Artwork', $1) returning id", [R.dtf])).rows[0]!.id
+    await save(staff, orderJson(), [{ ...itemJson({ unit_price_minor: 140000, margin_type: 'percent', margin_value: 30,
+      prints: [{ design_id: other, print_size_id: R.a4, print_location_id: R.loc }], packing: [{ packing_item_id: R.zip, quantity: 1 }] }), id: it!.id }], id)
+    expect(await priced(id)).toMatchObject({ unit: 140000, price: 182000 })
+    expect((await items(id))[0]!.packing).toEqual([{ packing_item_id: R.zip, name: 'ziplock bag', quantity: 1 }])
   })
-  it('margin is half-up on the subtotal', async () => {
-    await db.query('update public.tshirt_prices set price_minor=335 where size_id=$1', [R.S])
-    const id = await create([noPrint()])
-    expect(n((await row(id)).margin_minor)).toBe(101)                 // 30% of 335 = 100.5 -> 101
-  })
-  it('the margin snapshot is taken at creation and survives later margin changes', async () => {
-    const id = await create()
-    const before = await row(id)
-    await db.query('update public.app_settings set margin_percent=50')
-    const id2 = await create()
-    expect(n((await row(id2)).margin_percent)).toBe(50)
-    await as(staff, "update public.orders set note='touch' where id=$1", [id])
-    const after = await row(id)
-    expect([n(after.margin_percent), n(after.margin_minor), n(after.order_total_minor)]).toEqual([30, n(before.margin_minor), n(before.order_total_minor)])
-  })
-  it('later price changes do not change a saved order, even when it is edited', async () => {
-    const id = await create()
-    const before = (await items(id))[0]!
-    await db.query('update public.tshirt_prices set price_minor=999999')
-    await db.query('update public.print_prices set price_minor=999999')
+  it('later costs, settings and product prices do not change a saved order', async () => {
+    await buy()
+    const id = await create([auto()])
+    await db.query('update public.stock_movements set unit_cost_minor=999999')
+    await db.query('update public.app_settings set margin_percent=90')
     await db.query('update public.courier_rates set first_kg_minor=999999')
-    const [it] = await items(id)
-    await save(staff, orderJson({ customer_name: 'Renamed' }), [{ ...itemJson(), id: it!.id, design_id: 'D-1' }], id)   // unrelated edit
-    const after = (await items(id))[0]!
-    expect([n(after.price_minor), n(after.tshirt_price_minor), n(after.print_price_minor)]).toEqual([n(before.price_minor), 150000, 50000])
+    await as(staff, "update public.orders set note='touch' where id=$1", [id])
+    await as(staff, "update public.order_items set status='done' where order_id=$1", [id])
+    expect(await priced(id)).toMatchObject({ unit: 140000, margin: 30, price: 182000 })
     expect(n((await row(id)).courier_charge_minor)).toBe(40000)
-    // changing what is bought reprices at today's price
-    await save(staff, orderJson(), [{ ...noPrint(), id: it!.id }], id)
-    expect(n((await items(id))[0]!.tshirt_price_minor)).toBe(999999)
-  })
-  it('a deactivated packing item or price row does not alter saved snapshots', async () => {
-    const id = await create([noPrint({ packing: [{ packing_item_id: R.zip, quantity: 1 }] })])
-    await db.query('update public.packing_items set unit_price_minor=9999, archived_at=now() where id=$1', [R.zip])
-    await fails(create([noPrint({ packing: [{ packing_item_id: R.zip, quantity: 1 }] })]), /deactivated/)   // cannot be used on a new item
-    await db.query('update public.tshirt_prices set archived_at=now()')
-    const [it] = await items(id)
-    await save(staff, orderJson(), [{ ...noPrint({ packing: [{ packing_item_id: R.zip, quantity: 1 }] }), id: it!.id, design_id: 'x' }], id)
-    expect(n((await items(id))[0]!.packaging_price_minor)).toBe(2000)
   })
 })
 
-describe('missing prices: clear message, then a manual price with a reason', () => {
-  it('missing t-shirt price is refused with a message that says what to do', async () => {
-    await fails(create([itemJson({ size_id: R.L })]), /No t-shirt price is set.*manual price with a reason/)
-    await fails(create([itemJson({ color_id: R.black })]), /No t-shirt price/)
-    await fails(create([itemJson({ gsm_id: R.gsm220 })]), /No t-shirt price/)
-  })
-  it('manual t-shirt price needs a reason and is flagged on the item', async () => {
-    await fails(create([itemJson({ size_id: R.L, tshirt_manual_minor: 170000 })]), /reason for the manual price/)
-    const id = await create([itemJson({ size_id: R.L, tshirt_manual_minor: 170000, manual_reason: 'quoted by phone' })])
+describe('saved products', () => {
+  it('a loaded product gives its price and margin; editing the order item leaves the product alone', async () => {
+    const product = await addProduct()
+    const id = await create([auto({ catalog_product_id: product })])
+    expect(await priced(id)).toMatchObject({ unit: 180000, type: 'percent', margin: 50, price: 270000 })
+    expect((await items(id))[0]!.catalog_product_id).toBe(product)
     const [it] = await items(id)
-    expect([n(it!.tshirt_price_minor), n(it!.price_minor), it!.manual_reason]).toEqual([170000, 220000, 'quoted by phone'])
-    expect(n(it!.tshirt_manual_minor)).toBe(170000)
+    await save(staff, orderJson(), [{ ...itemJson({ unit_price_minor: 100000, catalog_product_id: product }), id: it!.id }], id)
+    const p = await one('select price_minor, margin_value from public.catalog_products where id=$1', [product])
+    expect([n(p.price_minor), n(p.margin_value)]).toEqual([180000, 50])
   })
-  it('a manual price is refused when the catalog has one', async () => {
-    await fails(create([itemJson({ tshirt_manual_minor: 1, manual_reason: 'x' })]), /catalog price now exists/)
-    await fails(create([itemJson({ print_manual_minor: 1, manual_reason: 'x' })]), /manual print price is not allowed/)
+  it('the link is dropped when the item no longer matches the product', async () => {
+    const product = await addProduct()
+    const id = await create([noPrint({ catalog_product_id: product })])
+    expect((await items(id))[0]!.catalog_product_id).toBeNull()
   })
-  it('missing print price', async () => {
-    await db.query('update public.print_prices set archived_at=now()')
-    await fails(create([itemJson()]), /No print price is set/)
-    const id = await create([itemJson({ print_manual_minor: 30000, manual_reason: 'special' })])
-    expect(n((await items(id))[0]!.print_price_minor)).toBe(30000)
+  it('an order item can be saved as a product once; artwork and packing do not make it a different one', async () => {
+    const order = [itemJson({ margin_type: 'percent', margin_value: 25, save_as_product: true }),
+      itemJson({ save_as_product: true, packing: [{ packing_item_id: R.zip, quantity: 1 }] })]
+    await create(order)
+    await create(order)
+    const saved = (await db.query<Row>('select * from public.catalog_products')).rows
+    expect(saved).toHaveLength(1)
+    expect([n(saved[0]!.price_minor), saved[0]!.margin_type, n(saved[0]!.margin_value)]).toEqual([200000, 'percent', 25])
   })
-  it('missing packing unit price', async () => {
-    await fails(create([noPrint({ packing: [{ packing_item_id: R.tag, quantity: 1 }] })]), /No unit price is set for: cloth tag/)
-    const id = await create([noPrint({ packing: [{ packing_item_id: R.tag, quantity: 1 }], packaging_manual_minor: 700, manual_reason: 'bought locally' })])
-    expect(n((await items(id))[0]!.packaging_price_minor)).toBe(700)
-    await fails(create([noPrint({ packing: [{ packing_item_id: R.zip, quantity: 1 }], packaging_manual_minor: 1, manual_reason: 'x' })]), /not allowed/)
+  it('only admins write the product list directly, and one configuration has one product', async () => {
+    await addProduct()
+    await fails(addProduct(), /already exists/)
+    await fails(as(staff, "update public.catalog_products set price_minor=1 returning id").then((r) => { if (!r.rows.length) throw new Error('not allowed') }), /not allowed/)
   })
-  it('negative manual prices and bad quantities are rejected', async () => {
-    await fails(create([itemJson({ size_id: R.L, tshirt_manual_minor: -1, manual_reason: 'x' })]), /check/)
-    await fails(create([noPrint({ packing: [{ packing_item_id: R.zip, quantity: 0 }] })]), /quantity/)
-    await fails(create([noPrint({ packing: [{ packing_item_id: R.zip, quantity: 1 }, { packing_item_id: R.zip, quantity: 1 }] })]), /once/)
+})
+
+describe('extra packing', () => {
+  it('totals the chosen items, and any typed amount including 0 replaces the total', async () => {
+    const bag = (await one<{ id: string }>("insert into public.packing_items (name, per_order) values ('test order bag', true) returning id")).id
+    await db.query("insert into public.stock_movements (kind,movement_type,quantity,unit_cost_minor,packing_item_id) values ('packing','receipt',10,2000,$1)", [bag])
+    const extra = () => ({ extra_packing: [{ packing_item_id: bag, quantity: 2 }] })
+    const total = async (o: Row) => n((await row(await create([noPrint()], orderJson(o)))).order_total_minor)
+    expect(await total(extra())).toBe(150000 + 4000 + 40000)
+    expect(await total({ ...extra(), extra_packing_manual_minor: 0 })).toBe(150000 + 40000)
+    expect(await total({ ...extra(), extra_packing_manual_minor: 700 })).toBe(150000 + 700 + 40000)
   })
 })
 
 describe('print rules', () => {
-  it('prints: any number, each needs artwork, size and place; the place must belong to the size; one print per place', async () => {
+  it('prints: any number, each needs artwork, size and place; one print per place', async () => {
     await fails(create([itemJson({ prints: [{ design_id: R.design, print_size_id: R.a4 }] })]), /where every print goes/)
     await fails(create([itemJson({ prints: [{ design_id: R.design, print_location_id: R.loc }] })]), /print size for every print/)
     await fails(create([itemJson({ prints: [{ print_size_id: R.a4, print_location_id: R.loc }] })]), /artwork for every print/)
-    const a3 = (await one<{ id: string }>("select id from public.print_sizes where print_type_id=$1 and name='A3'", [R.dtf])).id
-    await fails(create([itemJson({ prints: [{ design_id: R.design, print_size_id: a3, print_location_id: R.loc }] })]), /location is not available/)       // left chest belongs to A4, not A3
-    const puff = await idOf('print_types', 'name', 'puff print')
-    const puffSize = (await one<{ id: string }>('select id from public.print_sizes where print_type_id=$1 limit 1', [puff])).id
-    await fails(create([itemJson({ prints: [{ design_id: R.design, print_size_id: puffSize, print_location_id: R.loc }] })]), /print size does not belong/)    // a puff size on a DTF artwork
     const p = { design_id: R.design, print_size_id: R.a4, print_location_id: R.loc }
     await fails(create([itemJson({ prints: [p, p] })]), /same place/)
     await db.query('insert into public.designs (name) values ($1)', ['No technique yet'])
     const bare = (await one<{ id: string }>("select id from public.designs where name='No technique yet'")).id
     await fails(create([itemJson({ prints: [{ ...p, design_id: bare }] })]), /no print technique/)
   })
-  it('two prints on one shirt are priced one by one and stored with the price each had', async () => {
-    const back = (await one<{ id: string }>("select id from public.print_locations where print_size_id=$1 and name='back'", [R.a4])).id
-    const id = await create([itemJson({ prints: [{ design_id: R.design, print_size_id: R.a4, print_location_id: R.loc }, { design_id: R.design, print_size_id: R.a4, print_location_id: back }] })])
+  it('two prints on one shirt are stored with their artwork, and each adds to the cost', async () => {
+    await buy()
+    const back = await idOf('print_locations', 'name', 'back')
+    const id = await create([auto({ prints: [{ design_id: R.design, print_size_id: R.a4, print_location_id: R.loc }, { design_id: R.design, print_size_id: R.a4, print_location_id: back }] })])
     const it = (await items(id))[0]!
-    expect(n(it.print_price_minor)).toBe(100000)
-    expect(n(it.price_minor)).toBe(150000 + 100000)
-    expect((it.prints as Row[]).map((x) => n(x.unit_price_minor))).toEqual([50000, 50000])
+    expect(n(it.cost_minor)).toBe(110000 + 2 * 30000)
     expect((it.prints as Row[])[0]!.design_name).toBe('Test Artwork')
     expect((await items(await create([noPrint()])))[0]!.prints).toEqual([])
   })
-  it('one unpriced print needs a manual print price for the print part; a priced one refuses it', async () => {
-    const a3 = (await one<{ id: string }>("select id from public.print_sizes where print_type_id=$1 and name='A3'", [R.dtf])).id
-    const a3loc = (await one<{ id: string }>('select id from public.print_locations where print_size_id=$1 limit 1', [a3])).id
-    const two = [{ design_id: R.design, print_size_id: R.a4, print_location_id: R.loc }, { design_id: R.design, print_size_id: a3, print_location_id: a3loc }]
-    await fails(create([itemJson({ prints: two })]), /No print price is set for 1 of the prints/)
-    const id = await create([itemJson({ prints: two, print_manual_minor: 120000, manual_reason: 'bulk quote' })])
-    expect(n((await items(id))[0]!.print_price_minor)).toBe(120000)
-  })
-  it('the location does not change the price', async () => {
-    const back = (await one<{ id: string }>("select id from public.print_locations where print_size_id=$1 and name='back'", [R.a4])).id
-    const id = await create([itemJson(), itemJson({ prints: [{ design_id: R.design, print_size_id: R.a4, print_location_id: back }] })])
-    expect((await items(id)).map((i) => n(i.price_minor))).toEqual([200000, 200000])
+  it('any print size can go on any place', async () => {
+    const a3 = (await one<{ id: string }>("select id from public.print_sizes where name='A3'")).id
+    await create([itemJson({ prints: [{ design_id: R.design, print_size_id: a3, print_location_id: R.loc }] })])
   })
 })
 
 describe('item selections must be valid and active', () => {
-  it('size must belong to the product type; deactivated choices are refused', async () => {
-    const raglan = await idOf('product_variants', 'name', 'raglan')
-    await fails(create([itemJson({ variant_id: raglan })]), /size does not belong/)
+  it('every size goes with every type; deactivated choices are refused', async () => {
     await db.query('update public.colors set archived_at=now() where id=$1', [R.white])
     await fails(create([itemJson()]), /colour is deactivated/)
   })
@@ -264,7 +250,7 @@ describe('courier charge: rate table or manual override with a reason', () => {
   })
   it('the total follows the charge', async () => {
     const r = await o({ weight_kg: 2 })
-    expect(n(r.order_total_minor)).toBe(150000 + 45000 + 50000)
+    expect(n(r.order_total_minor)).toBe(150000 + 50000)
   })
 })
 
@@ -294,7 +280,7 @@ describe('creation, IDs, locking', () => {
     await fails(create([]), /at least one item/)
   })
   it('a failed save leaves nothing behind', async () => {
-    await fails(create([noPrint(), itemJson({ size_id: R.L })]))
+    await fails(create([noPrint(), auto({ size_id: R.L })]), /No purchase cost/)
     expect((await db.query('select 1 from public.orders')).rows).toHaveLength(0)
   })
   it('ordered date: today or past, never future, immutable', async () => {
@@ -421,9 +407,9 @@ describe('edit via save_order', () => {
     const r = await row(id)
     expect(r.customer_name).toBe('Renamed')
     expect(n(r.items_total_minor)).toBe(160000 + 150000)
-    expect(n(r.margin_minor)).toBe(93000)
+    expect(n(r.margin_minor)).toBe(0)
     expect(n(r.courier_charge_minor)).toBe(50000)
-    expect(n(r.order_total_minor)).toBe(310000 + 93000 + 50000)
+    expect(n(r.order_total_minor)).toBe(310000 + 50000)
     expect((await items(id)).map((i) => [i.line_no, i.status])).toEqual([[1, 'todo'], [2, 'cancelled'], [3, 'todo']])
   })
   it('rejects a stale form and an item from another order', async () => {
@@ -446,7 +432,7 @@ describe('audit trail', () => {
     expect(a[2]!.new_data).toEqual({ note: 'hello' })
     expect(a[3]!.new_data).toEqual({ status: 'in_progress' })
     const snap = await db.query<AuditRow>("select new_data from public.audit_log where table_name='order_items' and action='insert'")
-    expect(snap.rows[0]!.new_data).toMatchObject({ tshirt_price_minor: 150000, print_price_minor: 50000, price_minor: 200000 })
+    expect(snap.rows[0]!.new_data).toMatchObject({ unit_price_minor: 200000, price_minor: 200000 })
   })
   it('only admins can read the audit log', async () => {
     await create()
@@ -517,17 +503,15 @@ describe('orders created before pricing existed are kept intact', () => {
 
 describe('Settings: the global margin and the dashboard counts', () => {
   it('an admin changing the margin through the settings screen never alters saved orders, only new ones', async () => {
-    const id = await create()
+    const id = await create([noPrint({ margin_type: null, margin_value: null })])
     const before = await row(id)
-    expect(n(before.margin_percent)).toBe(30)
+    expect((await priced(id)).margin).toBe(30)
     const r = await as(admin, "update public.app_settings set margin_percent=45 where id returning margin_percent")
     expect(r.rows).toHaveLength(1)
-    // editing the saved order afterwards still keeps its own snapshot
+    // editing the saved order afterwards still keeps its own figures
     await as(staff, "update public.orders set note='edited later' where id=$1", [id])
-    const after = await row(id)
-    expect([n(after.margin_percent), n(after.margin_minor), n(after.order_total_minor)]).toEqual([30, n(before.margin_minor), n(before.order_total_minor)])
-    const fresh = await row(await create())
-    expect(n(fresh.margin_percent)).toBe(45)
+    expect([(await priced(id)).margin, n((await row(id)).order_total_minor)]).toEqual([30, n(before.order_total_minor)])
+    expect((await priced(await create([noPrint({ margin_type: null, margin_value: null })]))).margin).toBe(45)
   })
 
   it('dashboard_counts matches the orders table (by status) and respects the caller', async () => {
@@ -547,5 +531,24 @@ describe('Settings: the global margin and the dashboard counts', () => {
     expect(counts).toEqual({ new: 1, in_progress: 1, cancelled: 1, dispatched: 1 })
     expect(a).toBeTruthy()
     await fails(asAnon(db, () => db.query('select public.dashboard_counts()')))
+  })
+})
+
+describe('typed item total and order discount', () => {
+  it('keeps the typed total exactly and works the margin out from the cost', async () => {
+    const id = await create([noPrint({ unit_price_minor: 140000, margin_type: 'percent', margin_value: null, final_price_minor: 200000 })])
+    expect(await priced(id)).toMatchObject({ unit: 140000, type: 'percent', margin: 42.86, price: 200000 })
+    await as(staff, "update public.order_items set status='done' where order_id=$1", [id])
+    expect((await priced(id)).price).toBe(200000)
+    const amt = await create([noPrint({ unit_price_minor: 140000, margin_type: 'amount', margin_value: null, final_price_minor: 200000 })])
+    expect(await priced(amt)).toMatchObject({ type: 'amount', margin: 60000, price: 200000 })
+    await fails(create([noPrint({ unit_price_minor: 140000, final_price_minor: 100000 })]), /below the item cost/)
+  })
+  it('takes the discount off items and extra packing, never off the courier charge', async () => {
+    const total = async (o: Row) => { const r = await row(await create([noPrint()], orderJson(o))); return [n(r.discount_minor), n(r.order_total_minor)] }
+    expect(await total({ discount_type: 'percent', discount_value: 10, extra_packing_manual_minor: 1000 })).toEqual([15100, 151000 - 15100 + 40000])
+    expect(await total({ discount_type: 'amount', discount_value: 5000 })).toEqual([5000, 145000 + 40000])
+    expect(await total({ discount_type: 'amount', discount_value: 999999999 })).toEqual([150000, 40000])
+    await fails(create([noPrint()], orderJson({ discount_type: 'percent', discount_value: 101 })), /check/)
   })
 })

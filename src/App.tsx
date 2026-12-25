@@ -9,6 +9,7 @@ import { ReturnsPage } from './pages/ReturnsPage'
 import { CodPage } from './pages/CodPage'
 import { PurchasingPage } from './pages/PurchasingPage'
 import { ProductsPage } from './pages/ProductsPage'
+import { CatalogPage } from './pages/CatalogPage'
 import { DashboardPage } from './pages/DashboardPage'
 import { SettingsPage } from './pages/SettingsPage'
 import { ForgotPasswordPage } from './pages/ForgotPasswordPage'
@@ -18,12 +19,11 @@ import { NotFound } from './pages/NotFound'
 import { OrderDetailPage } from './pages/OrderDetailPage'
 import { OrderFormPage } from './pages/OrderFormPage'
 import { OrdersPage } from './pages/OrdersPage'
-import { PriceListPage } from './pages/PriceListPage'
 import { ReferenceDataPage } from './pages/ReferenceDataPage'
 import { ResetPasswordPage } from './pages/ResetPasswordPage'
 import { UsersPage } from './pages/UsersPage'
 
-const REAL_PAGES = new Set(['/', '/settings', '/users', '/orders', '/reference', '/prices', '/inventory', '/products', '/customers', '/purchasing', '/cod', '/returns'])
+const REAL_PAGES = new Set(['/', '/settings', '/users', '/orders', '/reference', '/inventory', '/products', '/catalog', '/customers', '/purchasing', '/cod', '/returns'])
 
 export function App() {
   return (
@@ -44,12 +44,12 @@ export function App() {
           <Route path="/orders/:id" element={<OrderDetailPage />} />
           <Route path="/orders/:id/edit" element={<OrderFormPage mode="edit" />} />
           <Route path="/products" element={<ProductsPage />} />
+          <Route path="/catalog" element={<CatalogPage />} />
           <Route path="/customers" element={<CustomersPage />} />
           <Route path="/returns" element={<ReturnsPage />} />
           <Route path="/cod" element={<CodPage />} />
           <Route path="/purchasing" element={<PurchasingPage />} />
           <Route path="/inventory" element={<InventoryPage />} />
-          <Route path="/prices" element={<PriceListPage />} />
           <Route path="/reference" element={<ReferenceDataPage />} />
           <Route element={<RequireAdmin />}>
             <Route path="/users" element={<UsersPage />} />

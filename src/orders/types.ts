@@ -75,6 +75,9 @@ export interface Order {
   /** packing used once for the whole order (e.g. courier bag): snapshot lines and their total */
   extra_packing: { packing_item_id: string; name: string; quantity: number; unit_price_minor: number | null }[]
   extra_packing_minor: number
+  discount_type: 'percent' | 'amount' | null
+  discount_value: number | null
+  discount_minor: number
   extra_packing_manual_minor: number | null
   extra_packing_reason: string | null
   created_at: string
@@ -92,6 +95,13 @@ export interface OrderItem {
   size_label: string | null
   color_id: string
   price_minor: number
+  /** the price typed on the item, before its margin; null on items from before item pricing */
+  unit_price_minor: number | null
+  final_price_minor: number | null
+  margin_type: 'percent' | 'amount' | null
+  margin_value: number | null
+  cost_minor: number | null
+  catalog_product_id: string | null
   category_id: string | null
   product_id: string | null
   variant_id: string | null

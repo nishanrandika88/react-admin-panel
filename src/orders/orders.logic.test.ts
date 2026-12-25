@@ -3,8 +3,7 @@ import { cleanSearchText, DEFAULT_PARAMS, parseListParams, rangeError, searchFil
 import { itemsTotal, orderTotal, parseMoney } from './totals'
 import { canTransition, itemChangeBlocker, offeredMoves, ORDER_TRANSITIONS, transitionBlockers } from './transitions'
 import { isValidPhone, makeOrderSchema, toSavePayload, type OrderFormValues } from './validation'
-import { priceKey as priceKeyOf } from './quote'
-import { form, item, tables } from './testFixtures'
+import { form, item, pricing, tables } from './testFixtures'
 import { ORDER_STATUSES } from './types'
 
 describe('totals', () => {
@@ -87,7 +86,7 @@ describe('phone validation', () => {
   it.each(['', 'abc', '12345', '+', '07123 abc', '1234567890123456', '++94712345678', '071-234-567-890-123-456-789'])('rejects %j', (p) => expect(isValidPhone(p)).toBe(false))
 })
 
-const schema = (editing = false, extra = {}) => makeOrderSchema({ minorDigits: 2, tables, today: '2026-12-12', editing, ...extra })
+const schema = (editing = false, extra = {}) => makeOrderSchema({ minorDigits: 2, tables, pricing, today: '2026-12-12', editing, ...extra })
 const errs = (v: OrderFormValues, editing = false, extra = {}) => {
   const r = schema(editing, extra).safeParse(v)
   return r.success ? {} : Object.fromEntries(r.error.issues.map((i) => [i.path.join('.'), i.message]))
@@ -107,15 +106,12 @@ describe('order form validation', () => {
     const p = { design_id: 'd1', print_size_id: 'ps1', print_location_id: 'pl1' }
     expect(errs(form({ items: [item({ prints: [p, { ...p, print_size_id: 'ps1' }] })] }))['items.0.prints.1.print_location_id']).toMatch(/already/)
   })
-  it('a missing catalog price needs a manual price and a reason; never guessed', () => {
-    const noPrice = item({ size_id: 'z2' })   // no price row for L
-    const e = errs(form({ items: [noPrice] }))
-    expect(e['items.0.tshirt_manual']).toMatch(/No t-shirt price/)
-    expect(errs(form({ items: [item({ ...noPrice, tshirt_manual: '1500' })] }))['items.0.manual_reason']).toBeTruthy()
-    expect(errs(form({ items: [item({ ...noPrice, tshirt_manual: '1500', manual_reason: 'Quoted by phone' })] }))).toEqual({})
-    expect(errs(form({ items: [item({ ...noPrice, tshirt_manual: '-1', manual_reason: 'x' })] }))['items.0.tshirt_manual']).toBeTruthy()
-    expect(errs(form({ items: [item({ prints: [{ design_id: 'd1', print_size_id: 'ps2', print_location_id: 'pl1' }] })] }))['items.0.print_manual']).toMatch(/No print price/)
-    expect(errs(form({ items: [item({ packing: [{ packing_item_id: 'k2', quantity: '1' }] })] }))['items.0.packaging_manual']).toBeTruthy()
+  it('needs an item price and a valid margin', () => {
+    expect(errs(form({ items: [item({ price: '' })] }))['items.0.price']).toBeTruthy()
+    expect(errs(form({ items: [item({ price: '-1' })] }))['items.0.price']).toBeTruthy()
+    expect(errs(form({ items: [item({ price: '0' })] }))).toEqual({})
+    expect(errs(form({ items: [item({ margin: '1001', margin_type: 'percent' })] }))['items.0.margin']).toBeTruthy()
+    expect(errs(form({ items: [item({ margin: '1001', margin_type: 'amount' })] }))).toEqual({})
   })
   it('validates packing lines', () => {
     expect(errs(form({ items: [item({ packing: [{ packing_item_id: 'k1', quantity: '0' }] })] }))['items.0.packing.0.quantity']).toBeTruthy()
@@ -133,12 +129,7 @@ describe('order form validation', () => {
   it('needs at least one item that is not being cancelled, and ignores errors on cancelled items', () => {
     expect(errs(form({ items: [] }))['items']).toBeTruthy()
     expect(errs(form({ items: [item({ id: 'a', cancel: true })] }))['items']).toBeTruthy()
-    expect(errs(form({ items: [item(), item({ id: 'a', cancel: true, size_id: '', tshirt_manual: 'garbage' })] }), true)).toEqual({})
-  })
-  it('an unchanged saved item keeps its snapshot and needs no price lookup', () => {
-    const saved = item({ id: 'a', size_id: 'z2', tshirt_manual: '1500', manual_reason: 'Quoted' })
-    const withSnap = { ...saved, snapshot: { key: priceKeyOf(saved), tshirt: 150000, print: 50000, packaging: 2000 } }
-    expect(errs(form({ items: [withSnap] }), true)).toEqual({})
+    expect(errs(form({ items: [item(), item({ id: 'a', cancel: true, size_id: '', price: 'garbage' })] }), true)).toEqual({})
   })
   it('ordered date: valid and not in the future when creating; ignored when editing', () => {
     expect(errs(form({ ordered_date: '2026-12-13' }))['ordered_date']).toBeTruthy()
@@ -147,22 +138,20 @@ describe('order form validation', () => {
     expect(errs(form({ ordered_date: '2026-12-12' }))).toEqual({})
     expect(errs(form({ ordered_date: '' }), true)).toEqual({})
   })
-  it('extra packing: needs valid lines, a manual price for an unpriced item, and a reason', () => {
+  it('extra packing: needs valid lines, and a typed price when an item has none', () => {
     const tagLine = [{ packing_item_id: 'k4', quantity: '1' }]
     expect(errs(form({ extra_packing: [{ packing_item_id: 'k3', quantity: '2' }] }))).toEqual({})
     expect(errs(form({ extra_packing: [{ packing_item_id: '', quantity: '1' }] }))['extra_packing.0.packing_item_id']).toBeTruthy()
     expect(errs(form({ extra_packing: [{ packing_item_id: 'k3', quantity: '0' }] }))['extra_packing.0.quantity']).toBeTruthy()
     expect(errs(form({ extra_packing: [{ packing_item_id: 'k3', quantity: '1' }, { packing_item_id: 'k3', quantity: '1' }] }))['extra_packing.1.packing_item_id']).toMatch(/once/)
-    expect(errs(form({ extra_packing: tagLine }))['extra_packing_manual']).toMatch(/No unit price/)
-    expect(errs(form({ extra_packing: tagLine, extra_packing_manual: '250' }))['extra_packing_reason']).toBeTruthy()
-    expect(errs(form({ extra_packing: tagLine, extra_packing_manual: '250', extra_packing_reason: 'Quoted' }))).toEqual({})
+    expect(errs(form({ extra_packing: tagLine }))['extra_packing_manual']).toMatch(/No purchase cost is recorded/)
+    expect(errs(form({ extra_packing: tagLine, extra_packing_manual: '250' }))).toEqual({})
     expect(errs(form({ extra_packing: tagLine, extra_packing_manual: '-1' }))['extra_packing_manual']).toBeTruthy()
   })
-  it('extra packing goes into the save payload as ids and quantities, with a manual amount only when needed', () => {
-    const p = toSavePayload(form({ extra_packing: [{ packing_item_id: 'k3', quantity: '2' }] }), 2, tables, { editing: false })
-    expect(p.order).toMatchObject({ extra_packing: [{ packing_item_id: 'k3', quantity: 2 }], extra_packing_manual_minor: null, extra_packing_reason: null })
-    const m = toSavePayload(form({ extra_packing: [{ packing_item_id: 'k4', quantity: '1' }], extra_packing_manual: '250', extra_packing_reason: ' Quoted ' }), 2, tables, { editing: false })
-    expect(m.order).toMatchObject({ extra_packing_manual_minor: 25000, extra_packing_reason: 'Quoted' })
+  it('extra packing goes into the save payload as ids and quantities, with the typed price or null', () => {
+    const p = toSavePayload(form({ extra_packing: [{ packing_item_id: 'k3', quantity: '2' }] }), 2, tables, { editing: false, pricing })
+    expect(p.order).toMatchObject({ extra_packing: [{ packing_item_id: 'k3', quantity: 2 }], extra_packing_manual_minor: null })
+    expect(toSavePayload(form({ extra_packing_manual: '0' }), 2, tables, { editing: false, pricing }).order).toMatchObject({ extra_packing_manual_minor: 0 })
     expect(toSavePayload(form(), 2, tables, { editing: true, legacy: true }).order).not.toHaveProperty('extra_packing')
   })
   it('other contact numbers: blank rows are ignored; filled ones must be valid, not repeated and not the main number', () => {
@@ -185,18 +174,17 @@ describe('order form validation', () => {
     expect(errs(form({ items: [], courier_partner_id: '', weight_kg: '' }), true, { legacy: true })).toEqual({})
     expect(errs(form({ items: [], customer_name: '' }), true, { legacy: true })).toHaveProperty('customer_name')
   })
-  it('builds the save payload: ids, integer minor units, trimmed, no prices sent for catalog-priced parts', () => {
-    const p = toSavePayload(form({ note: '  ', customer_name: ' Test Customer ', items: [item({ design_id: ' D-1 ' })] }), 2, tables, { editing: false })
+  it('builds the save payload: ids, integer minor units, trimmed, one price and margin per item', () => {
+    const p = toSavePayload(form({ note: '  ', customer_name: ' Test Customer ', items: [item({ design_id: ' D-1 ', save_as_product: true })] }), 2, tables, { editing: false, pricing })
     expect(p.order).toMatchObject({ customer_name: 'Test Customer', note: null, tracking_number: null, ordered_date: '2026-12-10', courier_partner_id: 'cp1', weight_kg: 1.5, courier_override_minor: null, courier_reason: null })
     expect(p.order).not.toHaveProperty('courier_charge_minor')
-    expect(p.items[0]).toMatchObject({ variant_id: 'v1', size_id: 'z1', design_id: 'D-1', design_option: null, packing: [{ packing_item_id: 'k1', quantity: 2 }], tshirt_manual_minor: null, print_manual_minor: null, packaging_manual_minor: null, manual_reason: null })
+    expect(p.items[0]).toMatchObject({ variant_id: 'v1', size_id: 'z1', design_id: 'D-1', design_option: null, packing: [{ packing_item_id: 'k1', quantity: 2 }], unit_price_minor: 252000, margin_type: 'percent', margin_value: 30, catalog_product_id: null, save_as_product: true })
     expect(p.items[0]).not.toHaveProperty('price_minor')
     expect(toSavePayload(form({ items: [item({ id: 'a', cancel: true })] }), 2, tables, { editing: true }).items[0]).toEqual({ id: 'a', cancel: true })
     expect(toSavePayload(form(), 2, tables, { editing: true }).order).not.toHaveProperty('ordered_date')
   })
-  it('sends a manual amount only for the part that needs it, and the courier override with its reason', () => {
-    const p = toSavePayload(form({ courier_override: '1,250.50', courier_reason: ' Hand delivery ', items: [item({ size_id: 'z2', tshirt_manual: '1500', print_manual: '999', manual_reason: ' Quoted ' })] }), 2, tables, { editing: false })
-    expect(p.items[0]).toMatchObject({ tshirt_manual_minor: 150000, print_manual_minor: null, manual_reason: 'Quoted' })
+  it('sends the courier override with its reason', () => {
+    const p = toSavePayload(form({ courier_override: '1,250.50', courier_reason: ' Hand delivery ' }), 2, tables, { editing: false, pricing })
     expect(p.order).toMatchObject({ courier_override_minor: 125050, courier_reason: 'Hand delivery' })
   })
   it('a legacy order saves details only', () => {

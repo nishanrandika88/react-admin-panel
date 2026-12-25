@@ -13,6 +13,8 @@ export interface AppSettings {
   currency_minor_digits: number
   timezone: string
   margin_percent: number
+  margin_type: 'percent' | 'amount'
+  margin_amount_minor: number
   date_format: DateFormat
   logo_path: string | null
   favicon_path: string | null
@@ -29,12 +31,12 @@ export const logoUrl = (path: string | null): string | null => (path ? getSupaba
 export const useAppSettings = () => useQuery({
   queryKey: [...SETTINGS_KEY, 'full'],
   queryFn: async (): Promise<AppSettings> => {
-    const { data, error } = await getSupabase().from('app_settings').select('business_name,currency_code,currency_minor_digits,timezone,margin_percent,date_format,logo_path,favicon_path,tab_title').single()
+    const { data, error } = await getSupabase().from('app_settings').select('business_name,currency_code,currency_minor_digits,timezone,margin_percent,margin_type,margin_amount_minor,date_format,logo_path,favicon_path,tab_title').single()
     if (error || !data) throw new Error('Could not load settings. Check your connection and try again.')
     const r = data as Record<string, unknown>
     return {
       business_name: String(r.business_name), currency_code: String(r.currency_code), currency_minor_digits: Number(r.currency_minor_digits), timezone: String(r.timezone),
-      margin_percent: Number(r.margin_percent), date_format: isDateFormat(r.date_format) ? r.date_format : 'dmy', logo_path: (r.logo_path as string | null) ?? null,
+      margin_percent: Number(r.margin_percent), margin_type: r.margin_type === 'amount' ? 'amount' : 'percent', margin_amount_minor: Number(r.margin_amount_minor ?? 0), date_format: isDateFormat(r.date_format) ? r.date_format : 'dmy', logo_path: (r.logo_path as string | null) ?? null,
       favicon_path: (r.favicon_path as string | null) ?? null, tab_title: (r.tab_title as string | null) ?? null,
     }
   },
@@ -61,7 +63,7 @@ function explain(e: { code?: string; message?: string; hint?: string | null }): 
   return 'Could not save. Check your connection and try again. What you typed is still on screen.'
 }
 
-export type SettingsPatch = Partial<Pick<AppSettings, 'business_name' | 'currency_code' | 'timezone' | 'margin_percent' | 'date_format' | 'tab_title'>>
+export type SettingsPatch = Partial<Pick<AppSettings, 'business_name' | 'currency_code' | 'timezone' | 'margin_percent' | 'margin_type' | 'margin_amount_minor' | 'date_format' | 'tab_title'>>
 
 async function patch(values: Record<string, unknown>) {
   const { data, error } = await getSupabase().from('app_settings').update(values).eq('id', true).select('id')

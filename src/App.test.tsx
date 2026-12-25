@@ -34,7 +34,7 @@ describe('app shell', () => {
     const headings = [...nav.querySelectorAll('.nav__label')].map((e) => e.textContent)
     expect(headings).toEqual(['Overview', 'Products', 'Purchasing', 'Stock', 'Orders', 'Settings'])
     const lists = [...nav.querySelectorAll('ul')].map((ul) => [...ul.querySelectorAll('a')].map((a) => a.textContent))
-    expect(lists).toEqual([['Dashboard'], ['Artworks', 'Price list'], ['Purchasing'], ['Inventory'], ['Orders', 'Returns', 'COD cash', 'Customers'], ['Reference data', 'Users', 'Settings']])
+    expect(lists).toEqual([['Dashboard'], ['Products', 'Artworks'], ['Purchasing'], ['Inventory'], ['Orders', 'Returns', 'COD cash', 'Customers'], ['Reference data', 'Users', 'Settings']])
   })
 
   it('staff never see an empty group', () => {

@@ -1,6 +1,6 @@
 # react-admin-panel
 
-Admin panel for a small T-shirt business: orders with automatic pricing, inventory (stock ledger), a price list, admin-managed reference data, a dashboard, settings and staff access. Stack: React + TypeScript + Vite, Supabase (Postgres, Auth, Storage, Edge Functions), Vercel.
+Admin panel for a small T-shirt business: orders with automatic pricing, inventory (stock ledger), a product catalogue, admin-managed reference data, a dashboard, settings and staff access. Stack: React + TypeScript + Vite, Supabase (Postgres, Auth, Storage, Edge Functions), Vercel.
 
 We buy blank garments, print work and packing materials; in-house we only heat-press, pack and arrange courier delivery. This is not a manufacturing system.
 
@@ -67,7 +67,7 @@ There is no public sign-up, so the first admin is created once by hand. **Create
    supabase functions deploy username-login request-password-reset admin-create-user admin-update-user
    ```
 5. [Bootstrap the first admin](#first-admin-bootstrap).
-6. Reference data (categories, products, sizes, colours, print types, couriers and so on) is seeded from the owner's list. **Prices, packing unit prices and air-freight rates are intentionally empty**: an admin enters them under *Price list* and *Reference data* before orders can be priced.
+6. Reference data (categories, products, sizes, colours, print types, couriers and so on) is seeded from the owner's list. **Prices, purchase costs and air-freight rates are intentionally empty**: an admin enters courier rates under *Reference data*. Garment, print and packing costs come from stock receipts (Inventory); selling prices are set per product (*Products*) or on the order item.
 
 ## Auth settings
 Mirror `supabase/config.jsonc` in the dashboard (Authentication):
@@ -95,11 +95,11 @@ Run through this on the live site (production URL) with a real admin and a real 
 - [ ] Sign in as admin (username, not email). Wrong password and unknown username show the same generic message.
 - [ ] Users → invite a staff member; the invitation email arrives; the invitee sets a password and signs in.
 - [ ] "Forgot your password" sends an email only for a verified account, and the screen looks identical for unknown usernames.
-- [ ] Staff: Settings and Users are not in the menu; opening `/settings` or `/users` shows "Only administrators…"; Reference data and Price list are read-only.
+- [ ] Staff: Settings and Users are not in the menu; opening `/settings` or `/users` shows "Only administrators…"; Reference data is read-only.
 - [ ] Admin: Settings → change the business name, save, see it in the menu without reloading; upload a logo; it appears in the menu and, signed out, on the sign-in page; remove it.
-- [ ] Price list: enter one t-shirt price, one print price and one packing price. Reference data: check couriers and rates.
+- [ ] Inventory: receive one packing item with a cost. Products: add one product with a price and margin. Reference data: check couriers and rates.
 - [ ] Inventory → Receive stock for a garment; the count rises.
-- [ ] New order: choose garment + print + packing + courier; the live total matches the saved order. A missing price asks for a manual price and a reason.
+- [ ] New order: choose garment + print + packing + courier; the live total matches the saved order. With no price or purchase cost, the item asks for a price.
 - [ ] Inventory shows the order's stock used; cancel the order; stock returns.
 - [ ] Change the margin in Settings; the order saved earlier keeps its old margin and total.
 - [ ] Deactivate the staff user: they cannot sign in again, and a session they already have open can no longer read or change anything.
@@ -132,7 +132,7 @@ Supabase Auth signs people in by email, so the username is an **alias**:
 | | Admin | Staff |
 |---|---|---|
 | Users: invite, change role, deactivate | yes | no |
-| Settings (name, currency, time zone, margin, logo), reference data, price list, stock adjustments, alerts | yes | read only (no Settings) |
+| Settings (name, currency, time zone, margin, logo), reference data, stock adjustments, alerts | yes | read only (no Settings) |
 | Orders: create, edit, cancel; receive stock | yes | yes |
 | Audit log | yes | no |
 
