@@ -149,7 +149,7 @@ describe('OrderForm', () => {
 
   it('offers a matching saved product, loads it, and marks the item as loaded', async () => {
     const product: CatalogProduct = { id: 'cp', name: 'Saved tee', product_id: 'p1', variant_id: 'v1', color_id: 'c1', gsm_id: 'g1', fabric_id: 'f1', size_id: 'z1',
-      prints: [{ print_size_id: 'ps1', print_location_id: 'pl1' }], packing: [], price_minor: 300000, final_price_minor: null, margin_type: 'percent', margin_value: 10, image_path: null, archived_at: null }
+      prints: [{ print_size_id: 'ps1', print_location_id: 'pl1' }], packing: [], price_minor: 300000, price_rows: [], color_images: {}, color_ids: ['c1'], size_ids: ['z1'], gsm_ids: ['g1'], fabric_ids: ['f1'], margin_type: 'percent', margin_value: 10, image_path: null, archived_at: null }
     const onSubmit = vi.fn(async () => {})
     render(<OrderForm mode="create" defaults={blankOrder('2026-12-12')} tables={tables} pricing={{ ...pricing, products: [product] }} today="2026-12-12" currency={{ code: 'LKR', digits: 2 }} onSubmit={onSubmit} onCancel={() => {}} />)
     await fillItem(1)

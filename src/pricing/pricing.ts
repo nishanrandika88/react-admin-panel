@@ -1,4 +1,5 @@
 import { blankKey, stockKey } from '../inventory/stock'
+import type { CatalogProduct, PriceRow } from './types'
 
 /**
  * Item pricing, mirroring the database (component_cost, _margin_minor, _config_key). The database is the authority.
@@ -68,3 +69,22 @@ export function storedMargin(cost: number, total: number, type: MarginType): Mar
   const diff = total - cost
   return type === 'percent' && cost > 0 && diff <= cost * 10 ? { type, value: Math.round((diff * 10000) / cost) / 100 } : { type: 'amount', value: diff }
 }
+
+type Choice = Pick<Config, 'size_id' | 'gsm_id' | 'fabric_id'>
+export const priceRowFor = (rows: PriceRow[], c: Choice): PriceRow | undefined =>
+  rows.find((r) => r.size_ids.includes(c.size_id) && r.gsm_ids.includes(c.gsm_id) && r.fabric_ids.includes(c.fabric_id))
+
+const places = (prints: Config['prints']) => prints.map((p) => `${p.print_size_id}@${p.print_location_id}`).sort().join(',')
+/** Which artwork is at each place; '' when none is chosen. */
+export const artKey = (prints: { print_location_id: string; design_id?: string | null }[]) =>
+  prints.filter((p) => p.design_id).map((p) => `${p.print_location_id}=${p.design_id}`).sort().join(',')
+
+/** Is this choice one of the variations the product offers (same type and print places)? */
+export const covers = (p: CatalogProduct, c: Config): boolean =>
+  p.variant_id === c.variant_id && p.color_ids.includes(c.color_id) && p.size_ids.includes(c.size_id)
+  && p.gsm_ids.includes(c.gsm_id) && p.fabric_ids.includes(c.fabric_id) && places(p.prints) === places(c.prints)
+
+/** The price shown for a product: the row for its default choice, else cost + margin. */
+export const productPrice = (p: CatalogProduct, global: Margin): number =>
+  priceRowFor(p.price_rows, p)?.price_minor
+  ?? p.price_minor + marginMinor(p.price_minor, p.margin_type && p.margin_value !== null ? { type: p.margin_type, value: p.margin_value } : global)

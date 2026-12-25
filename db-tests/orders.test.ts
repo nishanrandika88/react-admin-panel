@@ -82,8 +82,8 @@ const priced = async (id: string) => {
   return { cost: n(it.cost_minor), unit: n(it.unit_price_minor), type: it.margin_type, margin: n(it.margin_value), price: n(it.price_minor) }
 }
 const addProduct = async (o: Row = {}) => (await as<{ id: string }>(admin,
-  `insert into public.catalog_products (name,product_id,variant_id,color_id,gsm_id,fabric_id,size_id,prints,price_minor,margin_type,margin_value,match_key)
-   values ('Saved tee',$1,$2,$3,$4,$5,$6,$7::jsonb,$8,$9,$10,'-') returning id`,
+  `insert into public.catalog_products (name,product_id,variant_id,color_id,gsm_id,fabric_id,size_id,prints,price_minor,margin_type,margin_value)
+   values ('Saved tee',$1,$2,$3,$4,$5,$6,$7::jsonb,$8,$9,$10) returning id`,
   [R.product, R.variant, R.white, R.gsm190, R.cotton, R.S, JSON.stringify([{ print_size_id: R.a4, print_location_id: R.loc }]),
     o.price ?? 180000, o.type ?? 'percent', o.value ?? 50])).rows[0]!.id
 
@@ -550,5 +550,43 @@ describe('typed item total and order discount', () => {
     expect(await total({ discount_type: 'amount', discount_value: 5000 })).toEqual([5000, 145000 + 40000])
     expect(await total({ discount_type: 'amount', discount_value: 999999999 })).toEqual([150000, 40000])
     await fails(create([noPrint()], orderJson({ discount_type: 'percent', discount_value: 101 })), /check/)
+  })
+})
+
+describe('one product, many variations', () => {
+  const rows = () => [{ size_ids: [R.S, R.M], gsm_ids: [R.gsm190], fabric_ids: [R.cotton], price_minor: 220000 }, { size_ids: [R.L], gsm_ids: [R.gsm190], fabric_ids: [R.cotton], price_minor: 245000 }]
+  const add = async (o: Row = {}) => (await as<{ id: string }>(admin,
+    `insert into public.catalog_products (name,product_id,variant_id,color_id,gsm_id,fabric_id,size_id,color_ids,size_ids,prints,price_minor,price_rows)
+     values ('Range tee',$1,$2,$3,$4,$5,$6,array[$3,$7]::uuid[],array[$6,$8,$9]::uuid[],$10::jsonb,0,$11::jsonb) returning id`,
+    [R.product, R.variant, R.white, R.gsm190, R.cotton, R.S, R.black, R.M, R.L,
+      JSON.stringify([{ print_size_id: R.a4, print_location_id: R.loc, design_id: o.design ?? R.design }]), JSON.stringify(o.rows ?? rows())])).rows[0]!.id
+
+  it('each size takes the price of its row, whatever the colour', async () => {
+    await buy()
+    const id = await add()
+    for (const [size_id, color_id, price] of [[R.S, R.white, 220000], [R.M, R.black, 220000], [R.L, R.white, 245000]] as const) {
+      const order = await create([auto({ catalog_product_id: id, size_id, color_id, margin_type: null, margin_value: null })])
+      const it = (await items(order))[0]!
+      expect([it.catalog_product_id, n(it.price_minor)]).toEqual([id, price])
+    }
+  })
+  it('a choice the product does not offer is not linked to it', async () => {
+    await buy()
+    const id = await add()
+    const order = await create([noPrint({ catalog_product_id: id })])
+    expect((await items(order))[0]!.catalog_product_id).toBeNull()
+  })
+  it('rows cannot overlap or use unticked options, and the same design cannot be offered twice', async () => {
+    await fails(add({ rows: [...rows(), { size_ids: [R.M], gsm_ids: [R.gsm190], fabric_ids: [R.cotton], price_minor: 1 }] }), /both give a price/)
+    await fails(add({ rows: [{ size_ids: [R.S], gsm_ids: [R.gsm220], fabric_ids: [R.cotton], price_minor: 1 }] }), /not ticked/)
+    await add()
+    await fails(add(), /already exists for some of these options/)
+    const other = (await db.query<{ id: string }>("insert into public.designs (name, print_type_id) values ('Second Artwork', $1) returning id", [R.dtf])).rows[0]!.id
+    await add({ design: other })                       // same garment, different artwork: its own product
+  })
+  it('saving an order item does not duplicate a product that already offers it', async () => {
+    await add()
+    await create([itemJson({ color_id: R.black, save_as_product: true })])
+    expect((await db.query('select 1 from public.catalog_products')).rows).toHaveLength(1)
   })
 })

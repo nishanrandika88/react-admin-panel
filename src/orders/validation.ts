@@ -1,5 +1,5 @@
 import { z } from 'zod'
-import { defaultMargin, discountMinor, itemMargin, linkedProduct, matchProduct, NO_PRICING, quoteCourier, quoteExtras, courierKey, type PricingContext, type Tables } from './quote'
+import { defaultMargin, discountMinor, itemMargin, pinnedTotal, linkedProduct, matchProduct, NO_PRICING, quoteCourier, quoteExtras, courierKey, type PricingContext, type Tables } from './quote'
 import type { MarginType } from '../pricing/pricing'
 import { parseMoney } from './totals'
 
@@ -225,7 +225,8 @@ export function toSavePayload(v: OrderFormValues, minorDigits: number, tables: T
   if (opts.legacy) return { order, items: [] as unknown[] }
   const items = v.items.map((i) => {
     if (i.cancel && i.id) return { id: i.id, cancel: true }
-    const total = i.final === null ? null : parseMoney(i.final, minorDigits)
+    const pinned = pinnedTotal(i, pricing, minorDigits)
+    const total = pinned === null ? null : parseMoney(pinned, minorDigits)
     const margin = total === null ? itemMargin(i, pricing, minorDigits) : { type: i.margin_type || defaultMargin(i, pricing).type, value: null }
     return {
       ...(i.id ? { id: i.id } : {}), ...(i.cancel ? { cancel: true } : {}),

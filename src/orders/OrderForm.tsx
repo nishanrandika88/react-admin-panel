@@ -11,10 +11,10 @@ import { WarningNotice } from '../components/Notice'
 import { Panel } from '../components/Panel'
 import { Field } from '../components/Field'
 import { formatMinor } from '../lib/money'
-import { configComplete, configKey, marginFromTotal } from '../pricing/pricing'
+import { configComplete, configKey, covers, productPrice, marginFromTotal } from '../pricing/pricing'
 import type { CatalogProduct } from '../pricing/types'
 import type { Row } from '../reference/api'
-import { defaultMargin, defaultPrice, itemCost, linkedProduct, matchProduct, NO_PRICING, quoteCourier, extraKey, quoteExtras, quoteItem, quoteOrder, type PricingContext, type Tables } from './quote'
+import { defaultMargin, defaultPrice, itemCost, linkedProduct, matchProduct, pinnedTotal, NO_PRICING, quoteCourier, extraKey, quoteExtras, quoteItem, quoteOrder, type PricingContext, type Tables } from './quote'
 import { minorToInput, parseMoney } from './totals'
 import { ARTWORK_SOURCE_LABEL, type ArtworkSource } from '../products/api'
 import { NewArtworkInline } from '../products/NewArtworkInline'
@@ -200,7 +200,8 @@ function ItemCard({ index, canRemoveNow, tables, control, register, setValue, er
 
   /** Keep the total now showing, so that what changes next moves the margin and not the total. */
   const holdTotal = () => {
-    if (orderMarginPercent > 0 || q.subtotal === null) return
+    // a product's price row is already fixed, and must keep following the size
+    if (orderMarginPercent > 0 || q.subtotal === null || (v.final === null && pinned !== null)) return
     setValue(`items.${index}.final`, minorToInput(q.subtotal, currency.digits), { shouldDirty: true })
     setValue(`items.${index}.margin`, null)
   }
@@ -208,27 +209,31 @@ function ItemCard({ index, canRemoveNow, tables, control, register, setValue, er
   /** Load a saved product into this item. Editing the item afterwards never changes the product. */
   const load = (p: CatalogProduct) => {
     const set = (k: keyof ItemFormValues, val: unknown) => setValue(`items.${index}.${k}` as `items.${number}.size_id`, val as string, { shouldDirty: true })
-    set('product_id', p.product_id); set('variant_id', p.variant_id); set('color_id', p.color_id); set('gsm_id', p.gsm_id); set('fabric_id', p.fabric_id); set('size_id', p.size_id)
+    const to = configComplete(v) && covers(p, v) ? v : p      // keep what is already chosen if the product offers it
+    set('product_id', p.product_id); set('variant_id', p.variant_id); set('color_id', to.color_id); set('gsm_id', to.gsm_id); set('fabric_id', to.fabric_id); set('size_id', to.size_id)
     set('prints', p.prints.map((x) => {
       const had = (v.prints ?? []).find((o) => o.print_location_id === x.print_location_id && o.print_size_id === x.print_size_id)
-      return { design_id: had?.design_id ?? '', print_size_id: x.print_size_id, print_location_id: x.print_location_id, art_source: had?.art_source }
+      const art = x.design_id || had?.design_id || ''
+      const source = (tables.designs ?? []).find((d) => d.id === art)?.source
+      return { design_id: art, print_size_id: x.print_size_id, print_location_id: x.print_location_id, art_source: source ? (source as ArtworkSource) : had?.art_source }
     }))
     set('packing', p.packing.map((x) => ({ packing_item_id: x.packing_item_id, quantity: String(x.quantity) })))
     set('catalog_product_id', p.id); set('price_touched', false); set('margin', null); set('margin_type', '')
-    set('final', p.final_price_minor === null ? null : minorToInput(p.final_price_minor, currency.digits))
+    set('final', null)                  // the product's price row applies until a price is typed
     set('price', minorToInput(p.price_minor, currency.digits))
   }
   const marginDefault = defaultMargin(v, pricing)
   const marginType = v.margin_type || marginDefault.type
   const costMinor = parseMoney(v.price, currency.digits)
-  const totalMinor = v.final === null ? null : parseMoney(v.final, currency.digits)
-  const marginText = v.margin ?? (v.final !== null ? (costMinor === null || totalMinor === null ? '' : marginFromTotal(costMinor, totalMinor, marginType, currency.digits))
+  const pinned = orderMarginPercent > 0 ? null : pinnedTotal(v, pricing, currency.digits)
+  const totalMinor = pinned === null ? null : parseMoney(pinned, currency.digits)
+  const marginText = v.margin ?? (pinned !== null ? (costMinor === null || totalMinor === null ? '' : marginFromTotal(costMinor, totalMinor, marginType, currency.digits))
     : marginDefault.type === 'amount' ? minorToInput(marginDefault.value, currency.digits) : String(marginDefault.value))
-  const totalText = v.final ?? (q.subtotal === null ? '' : minorToInput(q.subtotal, currency.digits))
+  const offered = pricing.products.find((p) => p.id === v.catalog_product_id)
+  const totalText = pinned ?? (q.subtotal === null ? '' : minorToInput(q.subtotal, currency.digits))
   const changedFromDefault = v.final !== null || v.margin !== null
   const makeDefault = () => {
-    const back = linked?.final_price_minor ?? null
-    setValue(`items.${index}.final`, back === null ? null : minorToInput(back, currency.digits), { shouldDirty: true })
+    setValue(`items.${index}.final`, null, { shouldDirty: true })
     setValue(`items.${index}.margin`, null, { shouldDirty: true }); setValue(`items.${index}.margin_type`, '')
     setValue(`items.${index}.price_touched`, false)
     if (def !== null) setValue(`items.${index}.price`, minorToInput(def, currency.digits), { shouldDirty: true })
@@ -260,7 +265,7 @@ function ItemCard({ index, canRemoveNow, tables, control, register, setValue, er
       {!saved && pricing.products.some((p) => !p.archived_at) && (
         <Select label="Start from a saved product (optional)" value="" onChange={(ev) => { const p = pricing.products.find((x) => x.id === ev.target.value); if (p) load(p) }}>
           <option value="">Choose a product…</option>
-          {pricing.products.filter((p) => !p.archived_at).map((p) => <option key={p.id} value={p.id}>{p.name} · {money(p.price_minor)}</option>)}
+          {pricing.products.filter((p) => !p.archived_at).map((p) => <option key={p.id} value={p.id}>{p.name} · {money(productPrice(p, pricing.margin))}</option>)}
         </Select>
       )}
       <h3 className="item-card__sub">Garment</h3>
@@ -362,7 +367,8 @@ function ItemCard({ index, canRemoveNow, tables, control, register, setValue, er
       <div className="price-box">
         <h3 className="item-card__sub">Price</h3>
         {linked && <p role="status"><span className="badge badge--house">Loaded from product catalogue</span> {linked.name}<span className="muted"> · changes here do not change the saved product</span></p>}
-        {!linked && match && <p role="status">A saved product matches: <strong>{match.name}</strong> ({money(match.price_minor)}). <button type="button" className="btn btn--small" onClick={() => load(match)}>Load product</button></p>}
+        {offered && complete && !linked && <p className="muted" role="status">{offered.name} is not offered with this choice, so it is priced as cost plus margin.</p>}
+        {!linked && match && <p role="status">A saved product matches: <strong>{match.name}</strong> ({money(productPrice(match, pricing.margin))}). <button type="button" className="btn btn--small" onClick={() => load(match)}>Load product</button></p>}
         <div className={`form-grid ${orderMarginPercent > 0 ? 'form-grid--3' : 'price-row'}`}>
           <Field label={`${orderMarginPercent > 0 ? 'Item price' : 'Item cost'} (${currency.code})`} inputMode="decimal" autoComplete="off" placeholder="0.00" error={err('price')} value={v.price}
             disabled={orderMarginPercent === 0 && def !== null}

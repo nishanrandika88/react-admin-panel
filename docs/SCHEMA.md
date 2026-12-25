@@ -141,6 +141,14 @@ What was built differs from the proposal because the owner's field list is simpl
 - `catalog_products.final_price_minor`, `order_items.final_price_minor` (nullable): a typed selling price, kept exactly; the margin is derived from it (percent to 2 decimals, or an amount when the cost is 0 or the percent would exceed 1000). Null = cost plus margin. A final price below cost is rejected.
 - `orders.discount_type` (`amount`/`percent`), `discount_value` (minor units, or percent up to 100), `discount_minor` (trigger-set). The base is items + extra packing (+ the legacy order margin), the discount is capped at it, and the courier charge is never discounted. It cannot change after dispatch. `order_total = items_total + extra_packing + margin - discount + courier_charge`.
 
+### Product variations (`20261225000600_product_variations.sql`) — amends `catalog_products` above
+
+- One product is a design: `variant_id` + print sizes and places (optionally with artwork, `prints[].design_id`). It is offered in `color_ids`, `size_ids`, `gsm_ids`, `fabric_ids`; `color_id`, `size_id`, `gsm_id`, `fabric_id` are the default choice.
+- `price_rows` (jsonb: `[{size_ids, gsm_ids, fabric_ids, price_minor}]`) are selling prices for any colour. Rows cannot overlap or use unticked options. A choice with no row is cost plus the product's margin (or the Settings margin). `price_minor` is only the fallback cost. `final_price_minor` and `match_key` are removed.
+- `color_images` (jsonb: colour id -> path); a colour without one shows `image_path`.
+- No two live products may share type, print places and artwork for an overlapping choice.
+- An order item stays linked while its choice is one the product offers.
+
 ## Implemented so far (Phase 1, migrations `20261212000100_core_auth.sql`, `20261212000200_audit.sql`)
 
 `profiles`, `app_settings`, `audit_log`; helpers `is_active_user()`, `is_admin()`, `current_app_role()` (renamed from `current_role()`, a reserved word); trigger `guard_profile_update` (id/username immutable; last active admin cannot be demoted or deactivated); service-role-only RPCs `admin_create_profile`, `admin_update_profile`, `resolve_account_email`. Clients may only `SELECT profiles` and `UPDATE profiles(display_name)` for their own row (column-level grant plus RLS). Phase 2 adds the catalog tables described above; Phase 4 adds orders. Tables not listed are still design only.

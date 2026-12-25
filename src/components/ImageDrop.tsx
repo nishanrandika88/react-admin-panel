@@ -6,7 +6,11 @@ const TYPES = ['image/png', 'image/jpeg', 'image/webp']
 const kb = (n: number) => (n >= 1024 * 1024 ? `${(n / 1024 / 1024).toFixed(1)} MB` : `${Math.max(1, Math.round(n / 1024))} KB`)
 
 /** One picture: click or drop to choose, with a preview. `current` is the picture already saved. */
-export function ImageDrop({ label, file, current, onChange, onBusy }: { label: string; file: File | null; current?: string; onChange: (f: File | null) => void; onBusy?: (busy: boolean) => void }) {
+export function ImageDrop({ label, file, current, onChange, onBusy, onRemoveCurrent }: {
+  label: string; file: File | null; current?: string; onChange: (f: File | null) => void; onBusy?: (busy: boolean) => void
+  /** offered while the saved picture is showing */
+  onRemoveCurrent?: () => void
+}) {
   const id = useId()
   const [over, setOver] = useState(false)
   const preview = useMemo(() => (file && typeof URL.createObjectURL === 'function' ? URL.createObjectURL(file) : undefined), [file])
@@ -39,7 +43,8 @@ export function ImageDrop({ label, file, current, onChange, onBusy }: { label: s
             <span className="muted">{file && sizes ? `Optimised: ${kb(sizes.before)} → ${kb(sizes.after)}` : 'Click to browse or drag a file here · PNG, JPEG or WebP'}</span>
           </span>
         </label>
-        {file && <button type="button" className="btn btn--small btn--soft-danger" onClick={() => onChange(null)}><Trash2 size={14} aria-hidden="true" />Remove</button>}
+        {(file || (current && onRemoveCurrent)) && <button type="button" className="btn btn--small btn--soft-danger" aria-label={`Remove ${label.toLowerCase()}`}
+          onClick={() => (file ? onChange(null) : onRemoveCurrent!())}><Trash2 size={14} aria-hidden="true" />Remove</button>}
       </div>
       {error && <div className="field__error" role="alert">{error}</div>}
     </div>

@@ -557,3 +557,10 @@ Migration `20261221000400_order_contact_numbers.sql`.
 - **The cost box is locked** when purchase costs are known. It can be typed only when a purchase cost is missing, so that a price can still be saved.
 - **A final price below cost is blocked.**
 - **Order discount** is an amount or a percentage off items plus extra packing, never off the courier charge. It and the extra packing price are edited directly in the Totals rows.
+
+## One product, many variations (migration 20261225000600)
+
+- **A product is a design**, sold in several colours, sizes, GSMs and fabrics. Prices are rows per product (chosen over one shared price grid per garment type, accepting that a price change is made on each product; "Copy prices from" reduces the typing).
+- **Colour never changes the price** and has its own optional picture.
+- **A price below the cost** of some choice is warned about on the product and refused on an order.
+- **Next (not built):** a product popup with a large picture and variation choices, and a cart that opens the order page with its items. Staff only.

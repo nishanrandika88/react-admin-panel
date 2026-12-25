@@ -6,7 +6,7 @@ import { item, pricing, tables } from './testFixtures'
 
 const product: CatalogProduct = {
   id: 'cp', name: 'Saved', product_id: 'p1', variant_id: 'v1', color_id: 'c1', gsm_id: 'g1', fabric_id: 'f1', size_id: 'z1',
-  prints: [{ print_size_id: 'ps1', print_location_id: 'pl1' }], packing: [], price_minor: 300000, final_price_minor: null, margin_type: 'amount', margin_value: 5000, image_path: null, archived_at: null,
+  prints: [{ print_size_id: 'ps1', print_location_id: 'pl1' }], packing: [], price_minor: 300000, price_rows: [], color_images: {}, color_ids: ['c1'], size_ids: ['z1'], gsm_ids: ['g1'], fabric_ids: ['f1'], margin_type: 'amount', margin_value: 5000, image_path: null, archived_at: null,
 }
 const withProduct: PricingContext = { ...pricing, products: [product] }
 
@@ -84,5 +84,21 @@ describe('extra packing on the order', () => {
     const lines = [{ packing_item_id: 'k3', quantity: '1' }]
     expect(quoteExtras(lines, null, tables, pricing.costs, 2, { key: extraKey(lines), total: 7 }).total).toBe(7)
     expect(quoteExtras([{ packing_item_id: 'k3', quantity: '2' }], null, tables, pricing.costs, 2, { key: extraKey(lines), total: 7 }).total).toBe(2000)
+  })
+})
+
+describe('price rows', () => {
+  const ranged: CatalogProduct = { ...product, size_ids: ['z1', 'z2'], price_rows: [{ size_ids: ['z2'], gsm_ids: ['g1'], fabric_ids: ['f1'], price_minor: 400000 }] }
+  const ctx = { ...pricing, products: [ranged] }
+  it('the row for the chosen size sets the total; other sizes are cost plus margin', () => {
+    expect(quoteItem(item({ catalog_product_id: 'cp', size_id: 'z2', price: '2000.00' }), ctx, 2).subtotal).toBe(400000)
+    expect(quoteItem(item({ catalog_product_id: 'cp', price: '2000.00' }), ctx, 2).subtotal).toBe(205000)
+  })
+  it('a typed total or margin replaces the row', () => {
+    expect(quoteItem(item({ catalog_product_id: 'cp', size_id: 'z2', price: '2000.00', final: '4500.00' }), ctx, 2).subtotal).toBe(450000)
+    expect(quoteItem(item({ catalog_product_id: 'cp', size_id: 'z2', price: '2000.00', margin: '1.00', margin_type: 'amount' }), ctx, 2).subtotal).toBe(200100)
+  })
+  it('a size the product does not offer is not linked', () => {
+    expect(linkedProduct(item({ catalog_product_id: 'cp', size_id: 'z3' }), [ranged])).toBeNull()
   })
 })

@@ -1,9 +1,9 @@
 import type { Row } from '../reference/api'
 import { blankKey, stockKey } from '../inventory/stock'
 import { courierCharge, packagingTotal, type CourierRateRow } from '../reference/pricing'
-import { componentCost, configComplete, configKey, marginMinor, parseMargin, type Costs, type CostResult, type Margin, type MarginType } from '../pricing/pricing'
+import { artKey, componentCost, configComplete, covers, marginMinor, priceRowFor, parseMargin, type Costs, type CostResult, type Margin, type MarginType } from '../pricing/pricing'
 import type { CatalogProduct } from '../pricing/types'
-import { parseMoney } from './totals'
+import { minorToInput, parseMoney } from './totals'
 import type { ItemFormValues } from './validation'
 
 /**
@@ -22,14 +22,17 @@ export const NO_PRICING: PricingContext = { costs: new Map(), products: [], marg
 
 const live = <T,>(rows: Row[] | undefined) => (rows ?? []).filter((r) => !r.archived_at) as unknown as T[]
 
-/** The live saved product with the same garment and prints, if any. */
-export const matchProduct = (v: ItemFormValues, products: CatalogProduct[]): CatalogProduct | null =>
-  configComplete(v) ? products.find((p) => !p.archived_at && configKey(p) === configKey(v)) ?? null : null
+/** The live saved product that already offers this item: same artwork first, else one with no artwork of its own. */
+export const matchProduct = (v: ItemFormValues, products: CatalogProduct[]): CatalogProduct | null => {
+  if (!configComplete(v)) return null
+  const found = products.filter((p) => !p.archived_at && covers(p, v))
+  return found.find((p) => artKey(p.prints) === artKey(v.prints)) ?? found.find((p) => artKey(p.prints) === '') ?? null
+}
 
-/** The product this item was loaded from, only while it still matches it. */
+/** The product this item was loaded from, only while the choice is one it offers. */
 export function linkedProduct(v: ItemFormValues, products: CatalogProduct[]): CatalogProduct | null {
   const p = products.find((x) => x.id === v.catalog_product_id)
-  return p && configComplete(v) && configKey(p) === configKey(v) ? p : null
+  return p && configComplete(v) && covers(p, v) ? p : null
 }
 
 export function itemCost(v: ItemFormValues, t: Tables, costs: Costs): CostResult {
@@ -56,13 +59,23 @@ export function itemMargin(v: ItemFormValues, ctx: PricingContext, digits: numbe
   return parseMargin((v.margin_type || defaultMargin(v, ctx).type) as MarginType, v.margin, (x) => parseMoney(x, digits))
 }
 
+/** The total in force without the margin being worked out: a typed one, else the loaded product's price row. */
+export function pinnedTotal(v: ItemFormValues, ctx: PricingContext, digits: number): string | null {
+  if (v.final !== null) return v.final
+  if (v.margin !== null) return null
+  const p = linkedProduct(v, ctx.products)
+  const row = p && priceRowFor(p.price_rows, v)
+  return row ? minorToInput(row.price_minor, digits) : null
+}
+
 export interface ItemQuote { price: number | null; margin: number; subtotal: number | null }
 
 /** orderMarginPercent > 0 marks an order saved with a margin on the order: its items carry none of their own. */
 export function quoteItem(v: ItemFormValues, ctx: PricingContext, digits: number, orderMarginPercent = 0): ItemQuote {
   const price = v.price.trim() === '' ? null : parseMoney(v.price, digits)
-  if (v.final !== null && orderMarginPercent === 0) {       // a typed item total: the margin is what it leaves over the cost
-    const total = parseMoney(v.final, digits)
+  const pinned = orderMarginPercent === 0 ? pinnedTotal(v, ctx, digits) : null
+  if (pinned !== null) {       // a typed or product price: the margin is what it leaves over the cost
+    const total = parseMoney(pinned, digits)
     if (price === null || total === null || total < price) return { price, margin: 0, subtotal: null }
     return { price, margin: total - price, subtotal: total }
   }
