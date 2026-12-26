@@ -1,6 +1,10 @@
-import { Image as ImageIcon, LayoutGrid, List, Plus, X } from 'lucide-react'
+import { Image as ImageIcon, LayoutGrid, List, Plus, ShoppingCart, X } from 'lucide-react'
 import { useId, useMemo, useState, type FormEvent, type ReactNode } from 'react'
+import { useNavigate } from 'react-router-dom'
 import { useAuth } from '../auth/AuthContext'
+import { useCart } from '../cart/cart'
+import { CartPopup } from '../cart/CartPopup'
+import { ProductPopup } from '../cart/ProductPopup'
 import { Field } from '../components/Field'
 import { ImageDrop } from '../components/ImageDrop'
 import { WarningNotice } from '../components/Notice'
@@ -378,6 +382,10 @@ export function CatalogPage() {
   const costs = useCosts()
   const margin = useGlobalMargin()
   const save = useSaveProduct()
+  const nav = useNavigate()
+  const inCart = useCart().reduce((n, l) => n + l.quantity, 0)
+  const [viewing, setViewing] = useState<CatalogProduct | null>(null)
+  const [cartOpen, setCartOpen] = useState(false)
   const [editing, setEditing] = useState<{ product: CatalogProduct | null; copyOf: CatalogProduct | null } | null>(null)
   const [q, setQ] = useState(''), [type, setType] = useState(''), [color, setColor] = useState(''), [size, setSize] = useState('')
   const [view, setViewState] = useState<'grid' | 'list'>(() => { try { return localStorage.getItem('products-view') === 'list' ? 'list' : 'grid' } catch { return 'grid' } })
@@ -391,7 +399,10 @@ export function CatalogPage() {
   const head = (
     <div className="page-head">
       <h1>Products <InfoTip label="About products">Finished items you sell: garment, prints and packaging with a price and margin. Orders offer a matching product to load, and can save new ones here.</InfoTip></h1>
-      {isAdmin && ready && <button type="button" className="btn btn--primary" onClick={() => setEditing({ product: null, copyOf: null })}><Plus size={16} aria-hidden="true" />New product</button>}
+      {ready && <div className="row-actions">
+        <button type="button" className="btn" onClick={() => setCartOpen(true)}><ShoppingCart size={16} aria-hidden="true" />Cart ({inCart})</button>
+        {isAdmin && <button type="button" className="btn btn--primary" onClick={() => setEditing({ product: null, copyOf: null })}><Plus size={16} aria-hidden="true" />New product</button>}
+      </div>}
     </div>
   )
   if (failed) return <>{head}<ErrorState message="Could not load products. Check your connection and try again." onRetry={() => { void products.refetch(); void ref.refetch(); void costs.refetch(); void margin.refetch() }} /></>
@@ -411,6 +422,8 @@ export function CatalogPage() {
       <div className="stack">
         {editing && <ProductForm key={editing.product?.id ?? editing.copyOf?.id ?? 'new'} product={editing.product} copyOf={editing.copyOf} tables={tables} currency={currency}
           costs={costs.data} global={margin.data} products={products.data} onDone={() => setEditing(null)} />}
+        {viewing && <ProductPopup product={viewing} tables={tables} costs={costs.data} margin={margin.data} currency={currency} onClose={() => setViewing(null)} onAdded={() => { setViewing(null); setCartOpen(true) }} />}
+        {cartOpen && <CartPopup products={products.data} tables={tables} costs={costs.data} margin={margin.data} currency={currency} onClose={() => setCartOpen(false)} onProceed={() => nav('/orders/new?cart=1')} />}
         <div className="inline-form">
           <div className="field"><div className="field__label"><label htmlFor="pr-search">Search products</label></div><input id="pr-search" type="search" value={q} onChange={(e) => setQ(e.target.value)} autoComplete="off" /></div>
           <Select label="Type" value={type} onChange={setType}><option value="">All types</option>{used('product_variants', 'variant_id').map((r) => <option key={r.id} value={r.id}>{variantLabel(r, tables)}</option>)}</Select>
@@ -433,9 +446,9 @@ export function CatalogPage() {
                 const varies = p.price_rows.some((r) => r.price_minor !== price)
                 return (
                   <article key={p.id} className="artwork" aria-labelledby={`p-${p.id}`}>
-                    <div className="artwork__pic">{url ? <img src={url} alt={p.name} loading="lazy" /> : <div className="artwork__empty"><ImageIcon size={32} aria-hidden="true" /><span>{path ? 'Loading…' : 'No picture'}</span></div>}</div>
+                    <button type="button" className="artwork__pic artwork__open" aria-label={`View ${p.name}`} onClick={() => setViewing(p)}>{url ? <img src={url} alt={p.name} loading="lazy" /> : <span className="artwork__empty"><ImageIcon size={32} aria-hidden="true" /><span>{path ? 'Loading…' : 'No picture'}</span></span>}</button>
                     <div className="artwork__body">
-                      <h2 id={`p-${p.id}`}>{p.name}</h2>
+                      <h2 id={`p-${p.id}`}><button type="button" className="artwork__title" onClick={() => setViewing(p)}>{p.name}</button></h2>
                       <p className="muted">{list('colors', p.color_ids)}</p>
                       <p className="muted">{list('sizes', p.size_ids)}</p>
                       <p className="muted">{list('gsm_options', p.gsm_ids)} GSM · {list('fabrics', p.fabric_ids)}</p>

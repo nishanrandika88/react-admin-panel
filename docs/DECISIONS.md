@@ -563,4 +563,9 @@ Migration `20261221000400_order_contact_numbers.sql`.
 - **A product is a design**, sold in several colours, sizes, GSMs and fabrics. Prices are rows per product (chosen over one shared price grid per garment type, accepting that a price change is made on each product; "Copy prices from" reduces the typing).
 - **Colour never changes the price** and has its own optional picture.
 - **A price below the cost** of some choice is warned about on the product and refused on an order.
-- **Next (not built):** a product popup with a large picture and variation choices, and a cart that opens the order page with its items. Staff only.
+
+## Product popup and cart (staff only)
+
+- Clicking a product opens its large 1:1 picture (following the colour) with the choices and price. **Add to cart** collects choices; **Proceed to order** opens `/orders/new?cart=1`.
+- The cart is kept **in the browser** (`localStorage`), holds only choices and quantities, and prices are worked out afresh each time. It is emptied only after the order saves. It is not shared between computers.
+- **A quantity of 3 becomes three order items**, since each shirt is tracked on its own. A choice the product no longer offers is left out.

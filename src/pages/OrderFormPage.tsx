@@ -1,8 +1,10 @@
-import { useNavigate, useParams } from 'react-router-dom'
+import { useNavigate, useParams, useSearchParams } from 'react-router-dom'
 import { useReference, type Row } from '../reference/api'
 import { EmptyState, ErrorState, LoadingState } from '../components/StateViews'
 import { OrderError, todayIn, useOrder, useSaveOrder, useShopSettings } from '../orders/api'
-import { blankOrder, OrderForm } from '../orders/OrderForm'
+import { cartLines, clearCart } from '../cart/cart'
+import { cartToItems } from '../cart/items'
+import { blankItem, blankOrder, OrderForm } from '../orders/OrderForm'
 import { useAvailability, useCatalog } from '../products/api'
 import { useMemo } from 'react'
 import { minorToInput } from '../orders/totals'
@@ -17,6 +19,8 @@ import { Link } from 'react-router-dom'
 export function OrderFormPage({ mode }: { mode: 'create' | 'edit' }) {
   const { id } = useParams()
   const nav = useNavigate()
+  const [params] = useSearchParams()
+  const fromCart = mode === 'create' && params.has('cart')
   const ref = useReference()
   const settings = useShopSettings()
   const detail = useOrder(mode === 'edit' ? id : undefined)
@@ -91,6 +95,10 @@ export function OrderFormPage({ mode }: { mode: 'create' | 'edit' }) {
     }
   } else {
     defaults = blankOrder(today, tables)
+    if (fromCart) {
+      const items = cartToItems(cartLines(), pricing.products, tables, () => blankItem(tables))
+      if (items.length) defaults = { ...defaults, items }
+    }
   }
 
   return (
@@ -114,6 +122,7 @@ export function OrderFormPage({ mode }: { mode: 'create' | 'edit' }) {
           const { order, items } = toSavePayload(v, digits, tables, { editing: mode === 'edit', legacy, pricing })
           try {
             const savedId = await save.mutateAsync({ orderId: mode === 'edit' ? id! : null, order, items, expectedUpdatedAt: expected })
+            if (fromCart) clearCart()                  // only once the order is safely saved
             nav(`/orders/${savedId}`)
           } catch (e) {
             throw e instanceof OrderError ? e : new Error('Could not save. Nothing you typed has been lost.')
