@@ -1,4 +1,4 @@
-import { Image as ImageIcon, Minus, Plus, Trash2 } from 'lucide-react'
+import { Image as ImageIcon, Minus, Plus, ShoppingCart, Trash2 } from 'lucide-react'
 import { formatMinor } from '../lib/money'
 import type { Tables } from '../orders/quote'
 import type { Costs, Margin } from '../pricing/pricing'
@@ -25,8 +25,8 @@ export function CartPopup({ products, tables, costs, margin, currency, onClose, 
 
   return (
     <Modal label="Cart" onClose={onClose} className="cart-popup">
-      <h2>Cart</h2>
-      {rows.length === 0 ? <p className="muted">The cart is empty. Open a product and add it.</p> : (
+      <h2 className="cart-popup__title">Cart {items > 0 && <span className="badge">{items}</span>}</h2>
+      {rows.length === 0 ? <div className="cart-empty"><ShoppingCart size={36} aria-hidden="true" /><p>The cart is empty. Open a product and add it.</p></div> : (
         <ul className="cart-list">
           {rows.map(({ l, p, path, quote }) => {
             const key = lineKey(l), name = p?.name ?? 'Product no longer available'

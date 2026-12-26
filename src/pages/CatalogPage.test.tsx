@@ -69,7 +69,7 @@ describe('CatalogPage: a product with variations', () => {
     await userEvent.click(popup.getByRole('radio', { name: 'L' }))
     expect(popup.getByText('LKR 3,500.00')).toBeInTheDocument()
     await userEvent.click(popup.getByRole('button', { name: 'One more' }))
-    await userEvent.click(popup.getByRole('button', { name: 'Add to cart' }))
+    await userEvent.click(popup.getByRole('button', { name: /^Add to cart.*7,000\.00$/ }))
     const cart = within(screen.getByRole('dialog', { name: 'Cart' }))
     expect(cart.getByText('LKR 3,500.00 each')).toBeInTheDocument()
     expect(cart.getByText('Subtotal (2 items)', { exact: false })).toHaveTextContent('LKR 7,000.00')
