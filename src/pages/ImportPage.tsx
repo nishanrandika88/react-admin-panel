@@ -49,7 +49,8 @@ export function ImportPage() {
   const open = async (file: File) => {
     reset(); setRows([]); setKept(new Set()); setBusy('Reading the file…')
     try {
-      const { readSheet } = await import('read-excel-file/browser')
+      // not the '/browser' reader: it unzips large sheets in a blob: worker, which the live site's security policy blocks
+      const { readSheet } = await import('read-excel-file/universal-single-thread')
       const read = readRows(await readSheet(file, 'Orders').catch(() => readSheet(file)))
       if (!read.length) throw new Error('The sheet has no rows under the headings.')
       setRows(read)
