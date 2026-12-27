@@ -6,7 +6,7 @@ import { Plus, X } from 'lucide-react'
 
 /** Composition (what each fabric is made of): shown for everyone, editable by admins. Saved atomically; the percentages must total 100. */
 export function CompositionPanel({ data, isAdmin }: { data: RefData; isAdmin: boolean }) {
-  const fabrics = (data.tables.fabrics ?? []).filter((f) => !f.archived_at)
+  const fabrics = (data.tables.fabrics ?? []).filter((f) => !f.archived_at && !f.is_none)
   const mats = data.tables.materials ?? []
   const matName = (id: unknown) => String(mats.find((m) => m.id === id)?.name ?? '—')
   const live = (f: Row) => (data.tables.fabric_compositions ?? []).filter((c) => c.fabric_id === f.id && !c.archived_at)

@@ -44,6 +44,20 @@ async function fillItem(n: number, size = 'z1') {
 }
 
 describe('OrderForm', () => {
+  it('a category with its own sizes and no GSM hides the GSM and offers only those sizes', async () => {
+    const shop = { ...tables,
+      products: tables.products!.map((r) => (r.id === 'p2' ? { ...r, needs_gsm: false, size_ids: ['z2'] } : r)),
+      gsm_options: [...tables.gsm_options!, { id: 'nog', label: 'N/A', is_none: true, archived_at: null, sort_order: 9 }] }
+    render(<OrderForm mode="create" defaults={blankOrder('2026-12-12')} tables={shop} pricing={pricing} today="2026-12-12" currency={{ code: 'LKR', digits: 2 }} onSubmit={vi.fn()} onCancel={() => {}} />)
+    const c = within(card(1))
+    await userEvent.selectOptions(c.getByLabelText('Category'), 'p2')
+    expect(c.queryByLabelText('GSM')).not.toBeInTheDocument()
+    expect(within(c.getByLabelText('Size')).getAllByRole('option').map((o) => o.textContent)).toEqual(['Choose a size…', 'L'])
+    await userEvent.selectOptions(c.getByLabelText('Category'), 'p1')
+    expect(c.getByLabelText('GSM')).toHaveValue('')
+    expect(within(c.getByLabelText('GSM')).queryByRole('option', { name: 'N/A' })).not.toBeInTheDocument()
+  })
+
   it('sections collapse, keep what was typed, and a failed submit reopens the section with the problem', async () => {
     setup()
     await userEvent.type(screen.getByLabelText('Customer name'), 'Test Customer')

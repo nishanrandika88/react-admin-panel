@@ -1,4 +1,5 @@
 import type { Row } from '../reference/api'
+import { specText } from '../reference/specs'
 
 export type Kind = 'blank' | 'packing'
 export const KIND_LABEL: Record<Kind, string> = { blank: 'Blank garments', packing: 'Packing items' }
@@ -36,7 +37,8 @@ const nm = (t: Tables, table: string, id: string, f = 'name') => String(t[table]
 export function describeKey(k: StockKey, t: Tables): string {
   if (k.kind === 'packing') return nm(t, 'packing_items', k.packing_item_id)
   const v = t.product_variants?.find((x) => x.id === k.variant_id)
-  return `${nm(t, 'products', String(v?.product_id ?? ''))} › ${String(v?.name ?? '?')} · ${nm(t, 'colors', k.color_id)} · ${nm(t, 'gsm_options', k.gsm_id, 'label')} GSM · ${nm(t, 'fabrics', k.fabric_id)} · ${nm(t, 'sizes', k.size_id, 'label')}`
+  const spec = specText(t, k.gsm_id, k.fabric_id)
+  return `${nm(t, 'products', String(v?.product_id ?? ''))} › ${String(v?.name ?? '?')} · ${nm(t, 'colors', k.color_id)}${spec ? ` · ${spec}` : ''} · ${nm(t, 'sizes', k.size_id, 'label')}`
 }
 
 /** Column values for an insert into stock_movements (product_id follows from the product type). */

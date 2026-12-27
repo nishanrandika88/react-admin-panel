@@ -5,7 +5,11 @@ export type Tables = RefData['tables']
 export interface Col {
   key: string
   label: string
-  kind: 'text' | 'bool' | 'int' | 'money' | 'inches' | 'ref'
+  kind: 'text' | 'bool' | 'int' | 'money' | 'inches' | 'ref' | 'many'
+  /** a tick box that starts ticked on a new row */
+  checked?: boolean
+  /** shown for a 'many' column with nothing ticked */
+  none?: string
   /** blank allowed (stored as null) */
   optional?: boolean
   hint?: string
@@ -42,11 +46,15 @@ const simple = (id: string, group: string, title: string, addLabel: string, help
   ({ id, table: id, group, title, addLabel, help, columns: [name, ...extra, order] })
 
 const RAW_TABLES: TableConfig[] = [
-  simple('products', 'Catalogue', 'Categories', 'category', 'What the garment is, for example t-shirt, polo, shorts. Start here.'),
+  simple('products', 'Catalogue', 'Categories', 'category', 'What the item is, for example t-shirt, frock, shorts, denim. Start here. Each category chooses its sizes and whether it has a GSM and a fabric.', [
+    { key: 'size_ids', label: 'Sizes used', kind: 'many', none: 'All sizes', hint: 'Tick the sizes this category comes in. Leave all unticked to offer every size. Add new sizes on the Sizes tab first.', ref: { table: 'sizes', label: (r) => String(r.label) } },
+    { key: 'needs_gsm', label: 'Needs GSM', kind: 'bool', checked: true },
+    { key: 'needs_fabric', label: 'Needs fabric', kind: 'bool', checked: true },
+  ]),
   { id: 'product_variants', table: 'product_variants', group: 'Catalogue', title: 'Types', addLabel: 'type', help: 'The type within a category, e.g. oversize, regular, raglan.',
     columns: [{ key: 'product_id', label: 'Category', kind: 'ref', ref: { table: 'products', label: (r) => nm(r) } }, name, order] },
   simple('categories', 'Catalogue', 'Audiences', 'audience', 'Who the garment is for, for example unisex, men, women, kids. A label only: it does not change sizes or prices.'),
-  { id: 'sizes', table: 'sizes', group: 'Catalogue', title: 'Sizes', addLabel: 'size', help: 'One set of sizes used by every type, e.g. S, M, L, XL.',
+  { id: 'sizes', table: 'sizes', group: 'Catalogue', title: 'Sizes', addLabel: 'size', help: 'One list of all sizes, e.g. S, M, L, XL or 28, 30, 32. Each category ticks the ones it uses, on the Categories tab.',
     columns: [{ key: 'label', label: 'Size', kind: 'text' }, order] },
   { id: 'colors', table: 'colors', group: 'Catalogue', title: 'Colours', addLabel: 'colour', help: 'The colours a garment can come in. Drag to arrange them; this is the order they are offered in.', columns: [name, order] },
   simple('measurement_types', 'Catalogue', 'Measurement types', 'measurement type', 'For example chest width. Values are entered in inches on the Measurements tab.'),

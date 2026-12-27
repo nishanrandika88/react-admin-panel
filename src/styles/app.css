@@ -707,3 +707,12 @@ tbody tr:hover > :first-child::before { transform: scaleY(1); }
 @keyframes modal-in { from { opacity: 0; transform: translateY(1rem) scale(0.97); } }
 @keyframes fade-in { from { opacity: 0; } }
 @media (prefers-reduced-motion: reduce) { .modal, .modal::backdrop, .product-popup__pic img { animation: none; } }
+
+/* order import: a wide sheet that scrolls, with the row result kept readable */
+.import-grid { max-height: 70vh; overflow: auto; }
+.import-grid th { position: sticky; top: 0; z-index: 1; background: var(--color-surface); white-space: nowrap; }
+.import-grid td { vertical-align: top; }
+.import-grid input { width: 8rem; }
+.import-grid input.import-grid__wide { width: 14rem; }
+.import-grid__result > * { display: block; width: max-content; max-width: 18rem; font-size: 0.75rem; }
+.import-doubt { display: flex; align-items: center; }

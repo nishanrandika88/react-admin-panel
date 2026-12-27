@@ -27,8 +27,8 @@ describe('seed: only the owner-listed reference data', () => {
     expect(await names('categories')).toEqual(['unisex', 'men', 'women'])
     expect(await names('products')).toEqual(['t-shirt', 'collar t-shirt/polo', 'shorts', 'denim', 'frocks'])
     expect(await names('product_variants')).toEqual(['oversize', 'regular', 'raglan'])
-    expect(await names('gsm_options', 'label')).toEqual(['190', '220', '230', 'mix'])
-    expect(await names('fabrics')).toEqual(['poly cotton', 'cotton', 'single jersey'])
+    expect(await names('gsm_options', 'label')).toEqual(['N/A', '190', '220', '230', 'mix'])     // N/A = a category without GSM
+    expect(await names('fabrics')).toEqual(['N/A', 'poly cotton', 'cotton', 'single jersey'])
     expect(await names('importers')).toEqual(['local', 'imported'])
     expect(await names('measurement_types')).toEqual(['shoulder width', 'chest width', 'body length', 'sleeve length'])
     expect(await names('print_types')).toEqual(['DTF', 'high build (rubber print)', 'puff print', 'no print'])

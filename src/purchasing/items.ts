@@ -1,5 +1,6 @@
 import type { Row } from '../reference/api'
 import { variantLabel } from '../reference/config'
+import { specText } from '../reference/specs'
 
 export type PurchaseKind = 'blank' | 'transfer' | 'packing'
 export const PURCHASE_KIND_LABEL: Record<PurchaseKind, string> = { blank: 'Blank garment', transfer: 'Prints (by artwork and size)', packing: 'Packing item' }
@@ -46,7 +47,8 @@ export function describeShape(s: ItemShape, t: Record<string, Row[]>, designs: {
   if (s.kind === 'packing') return nm(t.packing_items, s.packing_item_id)
   if (s.kind === 'transfer') return `Prints · ${designs.find((d) => d.id === s.design_id)?.name ?? '?'} · ${nm(t.print_sizes, s.print_size_id)}`
   const v = t.product_variants?.find((x) => x.id === s.variant_id)
-  return `${v ? variantLabel(v, t) : '?'} · ${nm(t.colors, s.color_id)} · ${nm(t.gsm_options, s.gsm_id, 'label')} GSM · ${nm(t.fabrics, s.fabric_id)} · ${nm(t.sizes, s.size_id, 'label')}`
+  const spec = specText(t, s.gsm_id, s.fabric_id)
+  return `${v ? variantLabel(v, t) : '?'} · ${nm(t.colors, s.color_id)}${spec ? ` · ${spec}` : ''} · ${nm(t.sizes, s.size_id, 'label')}`
 }
 
 export const PO_STATUS_LABEL: Record<string, string> = { draft: 'Draft', ordered: 'Ordered', partly_received: 'Part received', received: 'Received', cancelled: 'Cancelled' }

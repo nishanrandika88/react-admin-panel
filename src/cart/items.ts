@@ -26,7 +26,7 @@ export function choicePrice(p: CatalogProduct, c: Choice, tables: Tables, costs:
   return { price: base + marginMinor(base, margin), below: false }
 }
 
-/** One order item per shirt, since each is tracked on its own. The order form works out cost and price. */
+/** One order item per piece, since each is tracked on its own. The order form works out cost and price. */
 export function cartToItems(lines: CartLine[], products: CatalogProduct[], tables: Tables, blank: () => ItemFormValues): ItemFormValues[] {
   return lines.flatMap((l) => {
     const p = products.find((x) => x.id === l.product_id)

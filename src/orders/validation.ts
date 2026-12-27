@@ -129,7 +129,7 @@ export function makeOrderSchema(ctx: SchemaContext) {
       const at = (k: string, message: string) => c.addIssue({ code: 'custom', path: ['prints', i, k], message })
       if (!p.design_id) at('design_id', 'Choose the artwork.')
       if (!p.print_size_id) at('print_size_id', 'Choose the print size.')
-      if (!p.print_location_id) at('print_location_id', 'Choose where it goes on the shirt.')
+      if (!p.print_location_id) at('print_location_id', 'Choose where it goes on the item.')
       else if (places.has(p.print_location_id)) at('print_location_id', 'Another print already goes in this place.')
       places.add(p.print_location_id)
     })

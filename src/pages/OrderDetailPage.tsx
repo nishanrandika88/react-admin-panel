@@ -7,6 +7,7 @@ import { EmptyState, ErrorState, LoadingState } from '../components/StateViews'
 import { formatDateOnly, formatDateTime } from '../lib/format'
 import { formatMinor } from '../lib/money'
 import { useDisplayPrefs } from '../settings/api'
+import { specText } from '../reference/specs'
 import { todayIn, useOrder, useOrderAction, useOrderHistory, useShopSettings, type OrderPatch } from '../orders/api'
 import { TracksPanel } from '../orders/TracksPanel'
 import { useReturns } from '../returns/api'
@@ -55,7 +56,7 @@ export function OrderDetailPage() {
     : <>{nameOf('products', it.product_id)} <span className="muted">({nameOf('product_variants', it.variant_id)})</span></>
   const detailLine = (it: (typeof items)[number]) => it.style_id
     ? <>{colorName(it.color_id)} · {it.size_label}</>
-    : <>{colorName(it.color_id)} · {nameOf('sizes', it.size_id, 'label')} · {nameOf('gsm_options', it.gsm_id, 'label')} GSM · {nameOf('fabrics', it.fabric_id)}</>
+    : <>{colorName(it.color_id)} · {nameOf('sizes', it.size_id, 'label')}{specText(tb, it.gsm_id, it.fabric_id) && ` · ${specText(tb, it.gsm_id, it.fabric_id)}`}</>
   const returnsOf = (returns.data?.returns ?? []).filter((r) => r.order_id === o.id)
   const activeCount = items.filter((i) => i.status !== 'cancelled').length
   const finished = isFinished(o.status)

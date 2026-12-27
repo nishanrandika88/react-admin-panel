@@ -92,6 +92,18 @@ describe('ReferenceDataPage', () => {
     await waitFor(() => expect(screen.getByLabelText('Name')).toHaveValue(''))
   })
 
+  it('a category chooses its sizes, and needs GSM and fabric unless unticked', async () => {
+    renderWithAuth(<ReferenceDataPage />, admin())
+    await screen.findByRole('cell', { name: 'Prod A' })
+    expect(screen.getByRole('cell', { name: 'All sizes' })).toBeInTheDocument()
+    await userEvent.type(screen.getByLabelText('Name'), 'Frocks')
+    await userEvent.click(screen.getByRole('checkbox', { name: 'M' }))
+    expect(screen.getByRole('checkbox', { name: 'Needs GSM' })).toBeChecked()
+    await userEvent.click(screen.getByRole('checkbox', { name: 'Needs GSM' }))
+    await userEvent.click(screen.getByRole('button', { name: 'Add category' }))
+    await waitFor(() => expect(db.writes.at(-1)).toMatchObject({ kind: 'insert', table: 'products', values: { name: 'Frocks', size_ids: ['z2'], needs_gsm: false, needs_fabric: true } }))
+  })
+
   it('deactivating sets archived_at instead of deleting', async () => {
     renderWithAuth(<ReferenceDataPage />, admin())
     await openAudiences()

@@ -1,6 +1,7 @@
 import { useId } from 'react'
 import type { Row } from '../reference/api'
 import { variantLabel } from '../reference/config'
+import { categoryOf, showSpec, sizeFits, specFor } from '../reference/specs'
 import { blankKey, KIND_LABEL, type Kind, type StockKey } from './stock'
 
 type Tables = Record<string, Row[]>
@@ -21,6 +22,12 @@ function Sel({ label, value, onChange, children, disabled }: { label: string; va
 export function StockItemPicker({ value, onChange, tables, hideKind }: { value: StockKey; onChange: (k: StockKey) => void; tables: Tables; hideKind?: boolean }) {
   const set = (patch: Partial<StockKey>) => onChange({ ...value, ...patch })
   const opt = (r: Row, f = 'name') => <option key={r.id} value={r.id}>{String(r[f])}</option>
+  const category = categoryOf(tables, value.variant_id)
+  const real = (table: 'gsm_options' | 'fabrics', keep: string) => sorted(tables[table], keep).filter((r) => r.is_none !== true)
+  const chooseType = (v: string) => {
+    const next = categoryOf(tables, v)
+    set({ variant_id: v, gsm_id: specFor(tables, 'gsm_options', next, value.gsm_id), fabric_id: specFor(tables, 'fabrics', next, value.fabric_id), size_id: sizeFits(tables, next, value.size_id) ? value.size_id : '' })
+  }
   return (
     <div className="form-grid form-grid--3">
       {!hideKind && (
@@ -34,15 +41,15 @@ export function StockItemPicker({ value, onChange, tables, hideKind }: { value: 
         </Sel>
       )}
       {value.kind === 'blank' && <>
-        <Sel label="Type" value={value.variant_id} onChange={(v) => set({ variant_id: v })}>
+        <Sel label="Type" value={value.variant_id} onChange={chooseType}>
           <option value="">Choose…</option>{sorted(tables.product_variants, value.variant_id).map((r) => <option key={r.id} value={r.id}>{variantLabel(r, tables)}</option>)}
         </Sel>
         <Sel label="Colour" value={value.color_id} onChange={(v) => set({ color_id: v })}><option value="">Choose…</option>{sorted(tables.colors, value.color_id).map((r) => opt(r))}</Sel>
-        <Sel label="GSM" value={value.gsm_id} onChange={(v) => set({ gsm_id: v })}><option value="">Choose…</option>{sorted(tables.gsm_options, value.gsm_id).map((r) => opt(r, 'label'))}</Sel>
-        <Sel label="Fabric" value={value.fabric_id} onChange={(v) => set({ fabric_id: v })}><option value="">Choose…</option>{sorted(tables.fabrics, value.fabric_id).map((r) => opt(r))}</Sel>
+        {showSpec(tables, 'gsm_options', category, value.gsm_id) && <Sel label="GSM" value={value.gsm_id} onChange={(v) => set({ gsm_id: v })}><option value="">Choose…</option>{real('gsm_options', value.gsm_id).map((r) => opt(r, 'label'))}</Sel>}
+        {showSpec(tables, 'fabrics', category, value.fabric_id) && <Sel label="Fabric" value={value.fabric_id} onChange={(v) => set({ fabric_id: v })}><option value="">Choose…</option>{real('fabrics', value.fabric_id).map((r) => opt(r))}</Sel>}
         <Sel label="Size" value={value.size_id} onChange={(v) => set({ size_id: v })}>
           <option value="">Choose…</option>
-          {sorted(tables.sizes, value.size_id).map((r) => opt(r, 'label'))}
+          {sorted(tables.sizes, value.size_id).filter((r) => r.id === value.size_id || sizeFits(tables, category, r.id)).map((r) => opt(r, 'label'))}
         </Sel>
       </>}
     </div>

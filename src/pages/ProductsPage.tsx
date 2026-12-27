@@ -39,7 +39,7 @@ function NewDesign({ printTypes, source: initial, onDone }: { printTypes: Row[];
   }
   return (
     <form className="card stack" onSubmit={(e) => void submit(e)} noValidate aria-label="New artwork">
-      <h2>New artwork <InfoTip label="About artworks">An artwork is a picture you give the print supplier. On an order you pick the artwork, the print size and where it goes on the shirt.</InfoTip></h2>
+      <h2>New artwork <InfoTip label="About artworks">An artwork is a picture you give the print supplier. On an order you pick the artwork, the print size and where it goes on the item.</InfoTip></h2>
       {error && <p role="alert" className="form-error">{error}</p>}
       <div className="form-grid">
         <div className="field"><div className="field__label"><label htmlFor="nd-src">Artwork type</label></div>
@@ -118,7 +118,7 @@ export function ProductsPage() {
   return (
     <>
       <div className="page-head">
-        <h1>Artworks <InfoTip label="About artworks">The pictures you give your print suppliers. Prints are bought per artwork and print size (for example Artwork 1: 2 x A3 and 1 x A2), and each order line says which artwork goes where on the shirt.</InfoTip></h1>
+        <h1>Artworks <InfoTip label="About artworks">The pictures you give your print suppliers. Prints are bought per artwork and print size (for example Artwork 1: 2 x A3 and 1 x A2), and each order line says which artwork goes where on the item.</InfoTip></h1>
         {isAdmin && <button type="button" className="btn btn--primary" onClick={() => setCreating(true)}><Plus size={16} aria-hidden="true" />New artwork</button>}
       </div>
       {creating && <NewDesign key={tab} source={tab === 'all' ? 'in_house' : tab} printTypes={printTypes} onDone={() => setCreating(false)} />}

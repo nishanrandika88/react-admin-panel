@@ -13,6 +13,6 @@ export function suggestNames(p: NameParts, taken: string[] = []): string[] {
     join(garment, p.size, print),
     join(garment, p.size),
     join(garment, print),
-    join(garment, p.size, `${p.gsm} GSM ${title(p.fabric)}`),
+    join(garment, p.size, [p.gsm && `${p.gsm} GSM`, title(p.fabric)].filter(Boolean).join(' ')),
   ])].filter((n) => !used.has(n.toLowerCase()))
 }

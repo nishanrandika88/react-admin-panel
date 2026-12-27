@@ -23,6 +23,7 @@ import type { CatalogProduct } from '../pricing/types'
 import { useSignedUrls } from '../products/api'
 import { useReference, type Row } from '../reference/api'
 import { variantLabel } from '../reference/config'
+import { categoryOf, needsSpec, noneId, showSpec, sizeFits, specFor, type Spec } from '../reference/specs'
 
 type Tables = Record<string, Row[]>
 interface Currency { code: string; digits: number }
@@ -124,13 +125,14 @@ function PricePreview({ d, def, tables, costs, margin, fallback, digits, money }
   })))
   if (lines.length === 0) return null
   const percent = margin?.type !== 'amount'
+  const withGsm = lines.some((l) => l.gsm.is_none !== true), withFabric = lines.some((l) => l.fabric.is_none !== true)
   return (
     // focusable so the scrolling table can be moved with the keyboard
     // eslint-disable-next-line jsx-a11y/no-noninteractive-tabindex
     <div className="price-preview" role="region" aria-label="Price preview" tabIndex={0}>
       <table>
         <caption>Price preview ({lines.length} {lines.length === 1 ? 'choice' : 'choices'}, any colour)</caption>
-        <thead><tr><th scope="col">Size</th><th scope="col">GSM</th><th scope="col">Fabric</th><th scope="col">Price</th><th scope="col">Cost</th><th scope="col">Margin</th><th scope="col">From</th></tr></thead>
+        <thead><tr><th scope="col">Size</th>{withGsm && <th scope="col">GSM</th>}{withFabric && <th scope="col">Fabric</th>}<th scope="col">Price</th><th scope="col">Cost</th><th scope="col">Margin</th><th scope="col">From</th></tr></thead>
         <tbody>
           {lines.map((l) => {
             const margins = l.prices.length && l.known.length
@@ -138,7 +140,7 @@ function PricePreview({ d, def, tables, costs, margin, fallback, digits, money }
               : []
             return (
               <tr key={`${l.size.id}${l.gsm.id}${l.fabric.id}`} className={l.below ? 'price-preview__bad' : l.at < 0 ? 'price-preview__open' : undefined}>
-                <td>{String(l.size.label)}{l.isDefault && <span className="badge">Default</span>}</td><td>{String(l.gsm.label)}</td><td>{String(l.fabric.name)}</td>
+                <td>{String(l.size.label)}{l.isDefault && <span className="badge">Default</span>}</td>{withGsm && <td>{String(l.gsm.label)}</td>}{withFabric && <td>{String(l.fabric.name)}</td>}
                 <td><strong>{l.prices.length ? span(l.prices, money) : '—'}</strong></td>
                 <td>{l.known.length ? span(l.known, money) : 'Not recorded'}{l.known.length > 0 && l.unknown ? ' (some colours not recorded)' : ''}</td>
                 <td>{margins.length ? span(margins, percent ? (n) => `${n}%` : money) : '—'}</td>
@@ -186,13 +188,33 @@ function ProductForm({ product, copyOf, tables, currency, costs, global, product
   const uncovered = d.size_ids.flatMap((size_id) => d.gsm_ids.flatMap((gsm_id) => d.fabric_ids.map((fabric_id) => ({ size_id, gsm_id, fabric_id }))))
     .filter((c) => !d.rows.some((r) => r.size_ids.includes(c.size_id) && r.gsm_ids.includes(c.gsm_id) && r.fabric_ids.includes(c.fabric_id)))
 
-  const options = (table: string, keep: string[]) => sorted(tables[table]).concat((tables[table] ?? []).filter((r) => r.archived_at && keep.includes(r.id)))
+  // what the chosen type's category uses
+  const category = categoryOf(tables, d.variant_id)
+  const fits = (table: string, r: Row, keep: string[]) => keep.includes(r.id) || (r.is_none !== true && (table !== 'sizes' || sizeFits(tables, category, r.id)))
+  const options = (table: string, keep: string[]) => sorted(tables[table]).concat((tables[table] ?? []).filter((r) => r.archived_at && keep.includes(r.id))).filter((r) => fits(table, r, keep))
+  const axes = AXES.filter((a) => (a.table !== 'gsm_options' && a.table !== 'fabrics') || showSpec(tables, a.table, category, d[a.ids].find((x) => x !== noneId(tables, a.table)) ?? ''))
+  /** Changing the type drops sizes its category does not use, and sets or clears "no GSM / fabric". */
+  const chooseType = (variant: string) => {
+    const to = categoryOf(tables, variant)
+    const specs = (table: Spec, mine: string[]) => {
+      const none = noneId(tables, table)
+      return needsSpec(tables, table, to) ? mine.filter((x) => x !== none) : none ? [none] : []
+    }
+    const size_ids = d.size_ids.filter((x) => sizeFits(tables, to, x)), gsm_ids = specs('gsm_options', d.gsm_ids), fabric_ids = specs('fabrics', d.fabric_ids)
+    const rows = d.rows.map((r) => ({ ...r, size_ids: r.size_ids.filter((x) => size_ids.includes(x)), gsm_ids: specs('gsm_options', r.gsm_ids).filter((x) => gsm_ids.includes(x)), fabric_ids: specs('fabrics', r.fabric_ids).filter((x) => fabric_ids.includes(x)) }))
+    // a category without a GSM or fabric has just the one "N/A" choice in every price row
+    for (const r of rows) {
+      if (!needsSpec(tables, 'gsm_options', to)) r.gsm_ids = gsm_ids
+      if (!needsSpec(tables, 'fabrics', to)) r.fabric_ids = fabric_ids
+    }
+    set({ variant_id: variant, product_id: to, size_ids, gsm_ids, fabric_ids, rows, gsm_id: specFor(tables, 'gsm_options', to, d.gsm_id), fabric_id: specFor(tables, 'fabrics', to, d.fabric_id) })
+  }
   const designName = (id: string) => (id ? nameIn(tables, 'designs', id) : '')
   const variant = tables.product_variants?.find((x) => x.id === d.variant_id)
   const ideas = complete ? suggestNames({
     category: nameIn(tables, 'products', String(variant?.product_id ?? '')), type: String(variant?.name ?? ''),
     colour: d.color_ids.length === 1 ? nameIn(tables, 'colors', def.color_id) : '', size: d.size_ids.length === 1 ? nameIn(tables, 'sizes', def.size_id) : '',
-    gsm: nameIn(tables, 'gsm_options', def.gsm_id), fabric: nameIn(tables, 'fabrics', def.fabric_id), places: d.prints.map((x) => nameIn(tables, 'print_locations', x.print_location_id)),
+    gsm: def.gsm_id === noneId(tables, 'gsm_options') ? '' : nameIn(tables, 'gsm_options', def.gsm_id), fabric: def.fabric_id === noneId(tables, 'fabrics') ? '' : nameIn(tables, 'fabrics', def.fabric_id), places: d.prints.map((x) => nameIn(tables, 'print_locations', x.print_location_id)),
     artwork: designName(d.prints.find((x) => x.design_id)?.design_id ?? ''),
   }, products.filter((p) => !p.archived_at && p.id !== product?.id).map((p) => p.name)) : []
   const autoName = ideas[0] ?? ''
@@ -208,16 +230,16 @@ function ProductForm({ product, copyOf, tables, currency, costs, global, product
     const merged = (mine: string[], key: 'size_ids' | 'gsm_ids' | 'fabric_ids') => [...new Set([...mine, ...from.price_rows.flatMap((r) => r[key])])]
     set({ rows: toDraft(from, global, currency.digits).rows, size_ids: merged(d.size_ids, 'size_ids'), gsm_ids: merged(d.gsm_ids, 'gsm_ids'), fabric_ids: merged(d.fabric_ids, 'fabric_ids') })
   }
-  const priced = products.filter((p) => !p.archived_at && p.id !== product?.id && p.price_rows.length > 0)
+  const priced = products.filter((p) => !p.archived_at && p.id !== product?.id && p.price_rows.length > 0 && (!category || p.product_id === category))
 
   const submit = async (e: FormEvent) => {
     e.preventDefault(); setError(null)
-    if (!complete) return setError('Choose the type, tick at least one colour, size, GSM and fabric, and give every print a size and place.')
+    if (!complete) return setError('Choose the type, tick at least one of each variation, and give every print a size and place.')
     const rows = d.rows.map((r) => ({
       size_ids: r.size_ids.filter((x) => d.size_ids.includes(x)), gsm_ids: r.gsm_ids.filter((x) => d.gsm_ids.includes(x)), fabric_ids: r.fabric_ids.filter((x) => d.fabric_ids.includes(x)),
       price_minor: read(r.price),
     }))
-    if (rows.some((r) => !r.size_ids.length || !r.gsm_ids.length || !r.fabric_ids.length || r.price_minor === null)) return setError('Every price row needs sizes, GSM, fabric and a price of 0 or more.')
+    if (rows.some((r) => !r.size_ids.length || !r.gsm_ids.length || !r.fabric_ids.length || r.price_minor === null)) return setError('Every price row needs at least one of each variation and a price of 0 or more.')
     if (margin === null) return setError('Enter the margin as a percentage from 0 to 1000, or an amount of 0 or more.')
     const fallback = read(costText)
     if (fallback === null && (uncovered.length > 0 || costText.trim() !== '')) return setError('Enter the total cost (0 or more), or add price rows for every choice.')
@@ -238,16 +260,16 @@ function ProductForm({ product, copyOf, tables, currency, costs, global, product
       <h2>{product ? `Edit ${product.name}` : 'New product'}</h2>
       {error && <p role="alert" className="form-error">{error}</p>}
       <div className="form-grid form-grid--3">
-        <Select label="Type" value={d.variant_id} onChange={(v) => set({ variant_id: v, product_id: String(tables.product_variants?.find((x) => x.id === v)?.product_id ?? '') })}>
+        <Select label="Type" value={d.variant_id} onChange={chooseType}>
           <option value="">Choose…</option>{sorted(tables.product_variants, d.variant_id).map((r) => <option key={r.id} value={r.id}>{variantLabel(r, tables)}</option>)}
         </Select>
       </div>
 
       <div role="group" aria-label="Variations" className="product-form__section">
         <h3 className="item-card__sub">Variations <InfoTip label="About variations">Tick everything this design is sold in. One product covers all the combinations.</InfoTip></h3>
-        {AXES.map((a) => <Ticks key={a.ids} label={a.title} options={options(a.table, d[a.ids])} value={d[a.ids]} onChange={(v) => set({ [a.ids]: v })} />)}
+        {axes.map((a) => <Ticks key={a.ids} label={a.title} options={options(a.table, d[a.ids])} value={d[a.ids]} onChange={(v) => set({ [a.ids]: v })} />)}
         <div className="form-grid price-row">
-          {AXES.map((a) => (
+          {axes.map((a) => (
             <Select key={a.one} label={a.label} value={def[a.one]} onChange={(v) => set({ [a.one]: v })}>
               {d[a.ids].length === 0 && <option value="">Tick some first</option>}
               {options(a.table, d[a.ids]).filter((r) => d[a.ids].includes(r.id)).map((r) => <option key={r.id} value={r.id}>{String(r.name ?? r.label)}</option>)}
@@ -284,7 +306,7 @@ function ProductForm({ product, copyOf, tables, currency, costs, global, product
       </div>
 
       <div role="group" aria-label="Prices" className="product-form__section">
-        <h3 className="item-card__sub">Prices <InfoTip label="About prices">Each row is one selling price for the sizes, GSMs and fabrics ticked in it, in any colour. A choice with no row is priced as cost plus margin.</InfoTip></h3>
+        <h3 className="item-card__sub">Prices <InfoTip label="About prices">Each row is one selling price for the choices ticked in it, in any colour. A choice with no row is priced as cost plus margin.</InfoTip></h3>
         {priced.length > 0 && (
           <div className="form-grid form-grid--3">
             <Select label="Copy prices from" value="" onChange={copyPrices}><option value="">Choose a product…</option>{priced.map((p) => <option key={p.id} value={p.id}>{p.name}</option>)}</Select>
@@ -298,7 +320,7 @@ function ProductForm({ product, copyOf, tables, currency, costs, global, product
           return (
             <fieldset key={i} className="price-block">
               <legend>Price row {i + 1}</legend>
-              {AXES.slice(1).map((a) => {
+              {axes.slice(1).map((a) => {
                 const key = a.ids as 'size_ids' | 'gsm_ids' | 'fabric_ids'
                 return <Ticks key={key} label={a.title} options={options(a.table, d[key]).filter((o) => d[key].includes(o.id))} value={r[key]} onChange={(v) => setRow(i, { [key]: v })} />
               })}
@@ -318,7 +340,7 @@ function ProductForm({ product, copyOf, tables, currency, costs, global, product
         })}
         <button type="button" className="btn btn--add btn--small" onClick={addRow}><Plus size={14} aria-hidden="true" />Add a price row</button>
         {d.rows.length > 0 && uncovered.length > 0 && (
-          <WarningNotice title={`${uncovered.length} size, GSM and fabric ${uncovered.length === 1 ? 'choice has' : 'choices have'} no price row`}>
+          <WarningNotice title={`${uncovered.length} ${uncovered.length === 1 ? 'choice has' : 'choices have'} no price row`}>
             They are priced as cost plus margin.
           </WarningNotice>
         )}
@@ -387,6 +409,7 @@ export function CatalogPage() {
   const [viewing, setViewing] = useState<CatalogProduct | null>(null)
   const [cartOpen, setCartOpen] = useState(false)
   const [editing, setEditing] = useState<{ product: CatalogProduct | null; copyOf: CatalogProduct | null } | null>(null)
+  const [category, setCategory] = useState('')
   const [q, setQ] = useState(''), [type, setType] = useState(''), [color, setColor] = useState(''), [size, setSize] = useState('')
   const [view, setViewState] = useState<'grid' | 'list'>(() => { try { return localStorage.getItem('products-view') === 'list' ? 'list' : 'grid' } catch { return 'grid' } })
   const setView = (v: 'grid' | 'list') => { setViewState(v); try { localStorage.setItem('products-view', v) } catch { /* private mode */ } }
@@ -412,9 +435,10 @@ export function CatalogPage() {
   const currency = { code: ref.data.settings.currency_code, digits: ref.data.settings.currency_minor_digits }
   const money = (n: number) => formatMinor(n, currency.code, currency.digits)
   const text = q.trim().toLowerCase()
-  const rows = live.filter((p) => (!type || p.variant_id === type) && (!color || p.color_ids.includes(color)) && (!size || p.size_ids.includes(size)) && p.name.toLowerCase().includes(text))
+  const rows = live.filter((p) => (!category || p.product_id === category) && (!type || p.variant_id === type) && (!color || p.color_ids.includes(color)) && (!size || p.size_ids.includes(size)) && p.name.toLowerCase().includes(text))
   const used = (table: string, key: 'variant_id' | 'color_ids' | 'size_ids') => sorted(tables[table]).filter((r) => live.some((p) => p[key].includes(r.id)))
-  const list = (table: string, ids: string[]) => sorted(tables[table]).filter((r) => ids.includes(r.id)).map((r) => String(r.name ?? r.label)).join(', ')
+  const list = (table: string, ids: string[]) => sorted(tables[table]).filter((r) => ids.includes(r.id) && r.is_none !== true).map((r) => String(r.name ?? r.label)).join(', ')
+  const specList = (p: CatalogProduct) => [list('gsm_options', p.gsm_ids) && `${list('gsm_options', p.gsm_ids)} GSM`, list('fabrics', p.fabric_ids)].filter(Boolean).join(' · ')
 
   return (
     <>
@@ -426,9 +450,10 @@ export function CatalogPage() {
         {cartOpen && <CartPopup products={products.data} tables={tables} costs={costs.data} margin={margin.data} currency={currency} onClose={() => setCartOpen(false)} onProceed={() => nav('/orders/new?cart=1')} />}
         <div className="inline-form">
           <div className="field"><div className="field__label"><label htmlFor="pr-search">Search products</label></div><input id="pr-search" type="search" value={q} onChange={(e) => setQ(e.target.value)} autoComplete="off" /></div>
-          <Select label="Type" value={type} onChange={setType}><option value="">All types</option>{used('product_variants', 'variant_id').map((r) => <option key={r.id} value={r.id}>{variantLabel(r, tables)}</option>)}</Select>
+          <Select label="Category" value={category} onChange={(v) => { setCategory(v); setType(''); setSize('') }}><option value="">All categories</option>{sorted(tables.products).filter((r) => live.some((p) => p.product_id === r.id)).map((r) => <option key={r.id} value={r.id}>{String(r.name)}</option>)}</Select>
+          <Select label="Type" value={type} onChange={setType}><option value="">All types</option>{used('product_variants', 'variant_id').filter((r) => !category || r.product_id === category).map((r) => <option key={r.id} value={r.id}>{variantLabel(r, tables)}</option>)}</Select>
           <Select label="Colour" value={color} onChange={setColor}><option value="">All colours</option>{used('colors', 'color_ids').map((r) => <option key={r.id} value={r.id}>{String(r.name)}</option>)}</Select>
-          <Select label="Size" value={size} onChange={setSize}><option value="">All sizes</option>{used('sizes', 'size_ids').map((r) => <option key={r.id} value={r.id}>{String(r.label)}</option>)}</Select>
+          <Select label="Size" value={size} onChange={setSize}><option value="">All sizes</option>{used('sizes', 'size_ids').filter((r) => !category || sizeFits(tables, category, r.id)).map((r) => <option key={r.id} value={r.id}>{String(r.label)}</option>)}</Select>
           <div className="view-toggle" role="group" aria-label="View">
             <button type="button" className="btn btn--small" aria-pressed={view === 'grid'} onClick={() => setView('grid')}><LayoutGrid size={14} aria-hidden="true" />Grid</button>
             <button type="button" className="btn btn--small" aria-pressed={view === 'list'} onClick={() => setView('list')}><List size={14} aria-hidden="true" />List</button>
@@ -451,7 +476,7 @@ export function CatalogPage() {
                       <h2 id={`p-${p.id}`}><button type="button" className="artwork__title" onClick={() => setViewing(p)}>{p.name}</button></h2>
                       <p className="muted">{list('colors', p.color_ids)}</p>
                       <p className="muted">{list('sizes', p.size_ids)}</p>
-                      <p className="muted">{list('gsm_options', p.gsm_ids)} GSM · {list('fabrics', p.fabric_ids)}</p>
+                      <p className="muted">{specList(p)}</p>
                       {p.prints.length > 0 && <p className="muted">{p.prints.map((x) => `${nameIn(tables, 'print_sizes', x.print_size_id)} ${nameIn(tables, 'print_locations', x.print_location_id)}`).join(', ')}</p>}
                       <p><strong>{varies ? `From ${money(low)}` : money(price)}</strong></p>
                       {isAdmin && <div className="row-actions">

@@ -14,6 +14,7 @@ import { formatMinor } from '../lib/money'
 import { configComplete, configKey, covers, productPrice, marginFromTotal } from '../pricing/pricing'
 import type { CatalogProduct } from '../pricing/types'
 import type { Row } from '../reference/api'
+import { showSpec, sizeFits, specFor } from '../reference/specs'
 import { defaultMargin, defaultPrice, itemCost, linkedProduct, matchProduct, pinnedTotal, NO_PRICING, quoteCourier, extraKey, quoteExtras, quoteItem, quoteOrder, type PricingContext, type Tables } from './quote'
 import { minorToInput, parseMoney } from './totals'
 import { ARTWORK_SOURCE_LABEL, type ArtworkSource } from '../products/api'
@@ -268,10 +269,16 @@ function ItemCard({ index, canRemoveNow, tables, control, register, setValue, er
           {pricing.products.filter((p) => !p.archived_at).map((p) => <option key={p.id} value={p.id}>{p.name} · {money(productPrice(p, pricing.margin))}</option>)}
         </Select>
       )}
-      <h3 className="item-card__sub">Garment</h3>
+      <h3 className="item-card__sub">Item details</h3>
       <div className="form-grid form-grid--3">
         <Select label="Category" error={err('product_id')} {...productReg}
-          onChange={(ev) => { void productReg.onChange(ev); clear('variant_id') }}>
+          onChange={(ev) => {
+            void productReg.onChange(ev); clear('variant_id')
+            const next = ev.target.value
+            const to = (k: 'gsm_id' | 'fabric_id' | 'size_id', val: string) => setValue(`items.${index}.${k}`, val, { shouldDirty: true })
+            to('gsm_id', specFor(tables, 'gsm_options', next, v.gsm_id)); to('fabric_id', specFor(tables, 'fabrics', next, v.fabric_id))
+            if (v.size_id && !sizeFits(tables, next, v.size_id)) to('size_id', '')
+          }}>
           <option value="">Choose a category…</option>
           {pick(tables, 'products', v.product_id).map((r) => <option key={r.id} value={r.id}>{name(r)}</option>)}
         </Select>
@@ -285,27 +292,27 @@ function ItemCard({ index, canRemoveNow, tables, control, register, setValue, er
         </Select>
         <Select label="Size" error={err('size_id')} {...reg('size_id')}>
           <option value="">Choose a size…</option>
-          {pick(tables, 'sizes', v.size_id).map((r) => <option key={r.id} value={r.id}>{String(r.label)}</option>)}
+          {pick(tables, 'sizes', v.size_id, (r) => r.id === v.size_id || sizeFits(tables, v.product_id, r.id)).map((r) => <option key={r.id} value={r.id}>{String(r.label)}</option>)}
         </Select>
         <Select label="Colour" error={err('color_id')} {...reg('color_id')}>
           <option value="">Choose a colour…</option>
           {pick(tables, 'colors', v.color_id).map((r) => <option key={r.id} value={r.id}>{name(r)}</option>)}
         </Select>
-        <Select label="GSM" error={err('gsm_id')} {...reg('gsm_id')}>
+        {showSpec(tables, 'gsm_options', v.product_id, v.gsm_id) && <Select label="GSM" error={err('gsm_id')} {...reg('gsm_id')}>
           <option value="">Choose a GSM…</option>
-          {pick(tables, 'gsm_options', v.gsm_id).map((r) => <option key={r.id} value={r.id}>{String(r.label)}</option>)}
-        </Select>
-        <Select label="Fabric" error={err('fabric_id')} {...reg('fabric_id')}>
+          {pick(tables, 'gsm_options', v.gsm_id, (r) => r.is_none !== true).map((r) => <option key={r.id} value={r.id}>{String(r.label)}</option>)}
+        </Select>}
+        {showSpec(tables, 'fabrics', v.product_id, v.fabric_id) && <Select label="Fabric" error={err('fabric_id')} {...reg('fabric_id')}>
           <option value="">Choose a fabric…</option>
-          {pick(tables, 'fabrics', v.fabric_id).map((r) => <option key={r.id} value={r.id}>{name(r)}</option>)}
-        </Select>
+          {pick(tables, 'fabrics', v.fabric_id, (r) => r.is_none !== true).map((r) => <option key={r.id} value={r.id}>{name(r)}</option>)}
+        </Select>}
         <Select label="Fabric importer (optional)" {...reg('importer_id')}>
           <option value="">Not specified</option>
           {pick(tables, 'importers', v.importer_id).map((r) => <option key={r.id} value={r.id}>{name(r)}</option>)}
         </Select>
       </div>
       <div className="packing" role="group" aria-label={`Prints for item ${index + 1}`}>
-        <h3 className="item-card__sub">Prints <InfoTip label="About prints">Add one row for every print on this shirt: the artwork, its print size and where it goes. Leave it empty for a plain shirt.</InfoTip></h3>
+        <h3 className="item-card__sub">Prints <InfoTip label="About prints">Add one row for every print on this item: the artwork, its print size and where it goes. Leave it empty for a plain item.</InfoTip></h3>
         {prints.map((p, pi) => {
           const art = (tables.designs ?? []).find((d) => d.id === p.design_id)
           const src: ArtworkSource = p.art_source ?? (art?.source as ArtworkSource | undefined) ?? 'in_house'
@@ -343,7 +350,7 @@ function ItemCard({ index, canRemoveNow, tables, control, register, setValue, er
             </div>
           )
         })}
-        {prints.length === 0 && <p className="muted">No print: a plain shirt.</p>}
+        {prints.length === 0 && <p className="muted">No print: a plain item.</p>}
         {(() => {
           const rk = item ? readyMadeKey(item) : null
           const have = rk && stock ? (stock.get(rk) ?? 0) : 0

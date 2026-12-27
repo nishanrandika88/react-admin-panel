@@ -4,6 +4,7 @@ import { formatMinor } from '../lib/money'
 import type { Tables } from '../orders/quote'
 import type { Costs, Margin } from '../pricing/pricing'
 import type { CatalogProduct } from '../pricing/types'
+import { specText } from '../reference/specs'
 import { useSignedUrls } from '../products/api'
 import { addToCart, MAX_QUANTITY } from './cart'
 import { choicePrice, type Choice } from './items'
@@ -39,7 +40,7 @@ export function ProductPopup({ product: p, tables, costs, margin, currency, onCl
   const packing = p.packing.map((x) => { const it = tables.packing_items?.find((r) => r.id === x.packing_item_id); return it ? `${String(it.group_name ?? it.name)}${x.quantity > 1 ? ` × ${x.quantity}` : ''}` : null }).filter(Boolean)
   const facts: [string, string][] = [
     ['Type', type],
-    ['Fabric', `${nameIn('gsm_options', choice.gsm_id)} GSM ${nameIn('fabrics', choice.fabric_id)}`],
+    ...(specText(tables, choice.gsm_id, choice.fabric_id) ? [['Fabric', specText(tables, choice.gsm_id, choice.fabric_id)] as [string, string]] : []),
     ['Print', p.prints.length ? p.prints.map((x) => `${nameIn('print_sizes', x.print_size_id)} ${nameIn('print_locations', x.print_location_id)}`).join(', ') : 'Plain'],
     ...(packing.length ? [['Packing', packing.join(', ')] as [string, string]] : []),
   ]
@@ -62,6 +63,7 @@ export function ProductPopup({ product: p, tables, costs, margin, currency, onCl
           {AXES.map((a) => {
             const offered = (tables[a.table] ?? []).filter((r) => p[a.ids].includes(r.id)).sort((x, y) => Number(x.sort_order ?? 0) - Number(y.sort_order ?? 0))
             const swatch = a.key === 'color_id'
+            if (offered.every((r) => r.is_none === true)) return null        // nothing to choose for this category
             return (
               <fieldset key={a.key} className={`option option--${swatch ? 'colour' : a.key === 'size_id' ? 'size' : 'pill'}`}>
                 <legend>{a.title} <span>{nameIn(a.table, choice[a.key])}</span></legend>

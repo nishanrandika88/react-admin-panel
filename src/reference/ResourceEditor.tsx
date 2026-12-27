@@ -12,13 +12,14 @@ import { CSS } from '@dnd-kit/utilities'
 import { Ban, GripVertical, Pencil, RotateCcw } from 'lucide-react'
 import { Pager, SearchBox, TableCard } from '../components/TableCard'
 
-type Values = Record<string, string | boolean>
+type Values = Record<string, string | boolean | string[]>
 
 function initial(cols: Col[], row: Row | null, settings: RefData['settings']): Values {
   const v: Values = {}
   for (const c of cols) {
     const raw = row?.[c.key]
-    if (c.kind === 'bool') v[c.key] = row ? raw === true : false
+    if (c.kind === 'bool') v[c.key] = row ? raw === true : c.checked === true
+    else if (c.kind === 'many') v[c.key] = Array.isArray(raw) ? raw.map(String) : []
     else if (raw === null || raw === undefined) v[c.key] = ''
     else if (c.kind === 'money') v[c.key] = minorToInput(Number(raw), settings.currency_minor_digits)
     else if (c.kind === 'inches') v[c.key] = formatInches(Number(raw))
@@ -34,6 +35,7 @@ function convert(cols: Col[], v: Values, settings: RefData['settings']): { ok: t
   for (const c of cols) {
     const raw = v[c.key]
     if (c.kind === 'bool') { values[c.key] = raw === true; continue }
+    if (c.kind === 'many') { values[c.key] = Array.isArray(raw) ? raw : []; continue }
     const s = String(raw ?? '').trim()
     if (s === '') {
       if (c.kind === 'int' && c.key === 'sort_order') { values[c.key] = 0; continue }
@@ -53,6 +55,11 @@ function convert(cols: Col[], v: Values, settings: RefData['settings']): { ok: t
 export function display(c: Col, row: Row, t: Tables, settings: RefData['settings']): ReactNode {
   const raw = row[c.key]
   if (c.kind === 'bool') return raw === true ? 'Yes' : 'No'
+  if (c.kind === 'many') {
+    const ids = Array.isArray(raw) ? raw : []
+    const names = [...(t[c.ref!.table] ?? [])].sort((a, b) => Number(a.sort_order ?? 0) - Number(b.sort_order ?? 0)).filter((r) => ids.includes(r.id)).map((r) => c.ref!.label(r, t))
+    return names.join(', ') || <span className="muted">{c.none ?? '—'}</span>
+  }
   if (raw === null || raw === undefined || raw === '') return <span className="muted">{c.kind === 'money' ? 'Not set' : '—'}</span>
   if (c.kind === 'money') return formatMinor(Number(raw), settings.currency_code, settings.currency_minor_digits)
   if (c.kind === 'inches') return formatInches(Number(raw))
@@ -61,12 +68,26 @@ export function display(c: Col, row: Row, t: Tables, settings: RefData['settings
 }
 
 function Input({ col, value, error, onChange, data, options }: {
-  col: Col; value: string | boolean; error?: string; onChange: (v: string | boolean) => void; data: RefData; options: Row[]
+  col: Col; value: string | boolean | string[]; error?: string; onChange: (v: string | boolean | string[]) => void; data: RefData; options: Row[]
 }) {
   const id = useId()
   const desc = [col.hint ? `${id}-h` : '', error ? `${id}-e` : ''].filter(Boolean).join(' ') || undefined
   if (col.kind === 'bool') {
     return <label className="check"><input type="checkbox" checked={value === true} onChange={(e) => onChange(e.target.checked)} />{col.label}</label>
+  }
+  if (col.kind === 'many') {
+    const ticked = Array.isArray(value) ? value : []
+    return (
+      <fieldset className="ticks span-all">
+        <legend>{col.label}{col.hint && <InfoTip label={`About ${col.label}`}>{col.hint}</InfoTip>}</legend>
+        {options.map((o) => (
+          <label key={o.id} className="ticks__item">
+            <input type="checkbox" checked={ticked.includes(o.id)} onChange={(e) => onChange(e.target.checked ? [...ticked, o.id] : ticked.filter((x) => x !== o.id))} />
+            <span>{col.ref!.label(o, data.tables)}</span>
+          </label>
+        ))}
+      </fieldset>
+    )
   }
   return (
     <div className="field">
@@ -117,7 +138,7 @@ export function ResourceEditor({ cfg, data, isAdmin, extra }: { cfg: TableConfig
   const [pendingOrder, setPendingOrder] = useState<string[] | null>(null)
   const sensors = useSensors(useSensor(PointerSensor, { activationConstraint: { distance: 5 } }), useSensor(KeyboardSensor, { coordinateGetter: sortableKeyboardCoordinates }))
   const rows = useMemo(() => {
-    const all = data.tables[cfg.table] ?? []
+    const all = (data.tables[cfg.table] ?? []).filter((r) => !((cfg.table === 'gsm_options' || cfg.table === 'fabrics') && r.is_none))      // the built-in "N/A" entry
     const key = nameCol.key
     const sorted = [...all].filter((r) => showOff || !r.archived_at).sort((a, b) =>
       Number(a.sort_order ?? 0) - Number(b.sort_order ?? 0) || (cfg.rowLabel ? cfg.rowLabel(a) : String(a[key])).localeCompare(cfg.rowLabel ? cfg.rowLabel(b) : String(b[key])))
@@ -154,7 +175,8 @@ export function ResourceEditor({ cfg, data, isAdmin, extra }: { cfg: TableConfig
   const reset = () => { setEditing(null); setValues(initial(cfg.columns, null, data.settings)); setErrors({}); setServerError(null) }
   const startEdit = (r: Row) => { setEditing(r); setValues(initial(cfg.columns, r, data.settings)); setErrors({}); setServerError(null) }
   const optionsFor = (c: Col) => (data.tables[c.ref!.table] ?? []).filter((o) =>
-    (!o.archived_at || o.id === values[c.key]) && (c.ref!.filter ? c.ref!.filter(o, Object.fromEntries(Object.entries(values).map(([k, v]) => [k, String(v)])), data.tables) : true))
+    (!o.archived_at || [values[c.key]].flat().includes(o.id)) && (c.ref!.filter ? c.ref!.filter(o, Object.fromEntries(Object.entries(values).map(([k, v]) => [k, String(v)])), data.tables) : true))
+    .sort((a, b) => Number(a.sort_order ?? 0) - Number(b.sort_order ?? 0))
   const editable = (c: Col) => !(editing && c.createOnly)
 
   const submit = async (e: FormEvent) => {
@@ -179,7 +201,7 @@ export function ResourceEditor({ cfg, data, isAdmin, extra }: { cfg: TableConfig
   }
 
   const renderCol = (c: Col) => (
-    <Input key={c.key} col={c} data={data} value={values[c.key] ?? ''} error={errors[c.key]} options={c.kind === 'ref' ? optionsFor(c) : []}
+    <Input key={c.key} col={c} data={data} value={values[c.key] ?? ''} error={errors[c.key]} options={c.kind === 'ref' || c.kind === 'many' ? optionsFor(c) : []}
                 onChange={(v) => setValues((s) => {
                   const next = { ...s, [c.key]: v }
                   // a changed parent choice clears dependent choices that no longer fit
@@ -200,7 +222,8 @@ export function ResourceEditor({ cfg, data, isAdmin, extra }: { cfg: TableConfig
         <form className="card" noValidate onSubmit={(e) => void submit(e)} aria-label={editing ? `Edit ${cfg.addLabel}` : `Add ${cfg.addLabel}`}>
           <h3>{editing ? `Edit ${cfg.addLabel}` : `Add ${cfg.addLabel}`}</h3>
           <div className="form-grid form-grid--3">
-            {cfg.columns.filter((c) => c.kind !== 'bool').map(renderCol)}
+            {cfg.columns.filter((c) => c.kind !== 'bool' && c.kind !== 'many').map(renderCol)}
+            {cfg.columns.filter((c) => c.kind === 'many').map(renderCol)}
             {cfg.columns.some((c) => c.kind === 'bool') && <div className="span-all check-group">{cfg.columns.filter((c) => c.kind === 'bool').map(renderCol)}</div>}
           </div>
           <div className="row-actions">

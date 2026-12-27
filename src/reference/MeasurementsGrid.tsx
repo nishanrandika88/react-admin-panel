@@ -1,6 +1,7 @@
 import { useState } from 'react'
 import { useRefMutation, type RefData, type Row } from './api'
 import { variantLabel } from './config'
+import { categoryOf, sizeFits } from './specs'
 import { formatInches, parseInches } from './fractions'
 import { InfoTip } from '../components/InfoTip'
 
@@ -15,7 +16,7 @@ export function MeasurementsGrid({ data, isAdmin }: { data: RefData; isAdmin: bo
   const [saved, setSaved] = useState(false)
   const m = useRefMutation()
 
-  const sizes = (variantId ? t.sizes ?? [] : []).filter((s) => !s.archived_at).sort((a, b) => Number(a.sort_order) - Number(b.sort_order))
+  const sizes = (variantId ? t.sizes ?? [] : []).filter((s) => !s.archived_at && sizeFits(t, categoryOf(t, variantId), s.id)).sort((a, b) => Number(a.sort_order) - Number(b.sort_order))
   const types = (t.measurement_types ?? []).filter((x) => !x.archived_at).sort((a, b) => Number(a.sort_order) - Number(b.sort_order))
   const existing = (s: Row, ty: Row) => (t.measurements ?? []).find((x) => x.variant_id === variantId && x.size_id === s.id && x.type_id === ty.id && !x.archived_at)
   const key = (s: Row, ty: Row) => `${s.id}:${ty.id}`

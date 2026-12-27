@@ -569,3 +569,21 @@ Migration `20261221000400_order_contact_numbers.sql`.
 - Clicking a product opens its large 1:1 picture (following the colour) with the choices and price. **Add to cart** collects choices; **Proceed to order** opens `/orders/new?cart=1`.
 - The cart is kept **in the browser** (`localStorage`), holds only choices and quantities, and prices are worked out afresh each time. It is emptied only after the order saves. It is not shared between computers.
 - **A quantity of 3 becomes three order items**, since each shirt is tracked on its own. A choice the product no longer offers is left out.
+
+## Importing past orders (migration 20261226000100)
+
+- **Admin only, at `/import`.** One Excel sheet, one row per group of identical items. Every row is shown and editable before anything is saved.
+- **Each order saves completely or not at all** (`import_orders`). The check runs the same code and rolls it back.
+- **There is no old stock**, so each order records its items, prints and packing as bought on the order date and then used.
+- **Exact costs, nothing estimated:** the sheet gives the plain item and each print cost per row; a packing cost is written as `Name=cost` or typed once on the screen. The item cost is their sum (order packing shared between the order's items).
+- **Products** come from rows with the same product name; only sold variations are added.
+- `imported_orders` remembers each Order ref, so running a file again skips what is already in.
+- Completed and delivered dates are set to the order date. Payment, refund and COD dates that the sheet does not have use the order date or the day of import.
+
+## Categories with their own sizes, GSM and fabric (migration 20261226000200)
+
+- **One size list.** A category ticks the sizes it uses (`products.size_ids`); none ticked means every size.
+- **GSM and fabric can be switched off per category.** Stock keys, price rows and items keep both columns, filled with a built-in "N/A" entry (`is_none`) that screens choose by themselves and never show. This avoids nullable keys through stock, purchasing and pricing.
+- **Size and switch rules are applied by the screens and the import**, not by database constraints, so records saved before a change stay valid and still show what they hold.
+- **Import:** GSM and fabric cells are left blank for such a category; a new size on a category that lists its sizes is added to its list.
+- **Artworks** are not tied to a category.

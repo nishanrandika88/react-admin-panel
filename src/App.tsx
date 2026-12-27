@@ -13,6 +13,7 @@ import { CatalogPage } from './pages/CatalogPage'
 import { DashboardPage } from './pages/DashboardPage'
 import { SettingsPage } from './pages/SettingsPage'
 import { ForgotPasswordPage } from './pages/ForgotPasswordPage'
+import { ImportPage } from './pages/ImportPage'
 import { InventoryPage } from './pages/InventoryPage'
 import { LoginPage } from './pages/LoginPage'
 import { NotFound } from './pages/NotFound'
@@ -23,7 +24,7 @@ import { ReferenceDataPage } from './pages/ReferenceDataPage'
 import { ResetPasswordPage } from './pages/ResetPasswordPage'
 import { UsersPage } from './pages/UsersPage'
 
-const REAL_PAGES = new Set(['/', '/settings', '/users', '/orders', '/reference', '/inventory', '/products', '/catalog', '/customers', '/purchasing', '/cod', '/returns'])
+const REAL_PAGES = new Set(['/', '/settings', '/users', '/orders', '/reference', '/inventory', '/products', '/catalog', '/customers', '/purchasing', '/cod', '/returns', '/import'])
 
 export function App() {
   return (
@@ -52,6 +53,7 @@ export function App() {
           <Route path="/inventory" element={<InventoryPage />} />
           <Route path="/reference" element={<ReferenceDataPage />} />
           <Route element={<RequireAdmin />}>
+            <Route path="/import" element={<ImportPage />} />
             <Route path="/users" element={<UsersPage />} />
             <Route path="/settings" element={<SettingsPage />} />
           </Route>

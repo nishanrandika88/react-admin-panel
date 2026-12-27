@@ -30,7 +30,9 @@ export interface Report {
 
 const num = (v: unknown) => Number(v ?? 0) || 0
 const numOrNull = (v: unknown) => (v === null || v === undefined ? null : num(v))
-const totals = (r: Record<string, unknown> | undefined): Totals => ({ orders: num(r?.orders), items: num(r?.items), sales_minor: num(r?.sales_minor), profit_minor: numOrNull(r?.profit_minor) })
+/** Profit uses average stock costs, so it can arrive with a fraction of a minor unit. */
+const whole = (v: unknown) => (v === null || v === undefined ? null : Math.round(num(v)))
+const totals = (r: Record<string, unknown> | undefined): Totals => ({ orders: num(r?.orders), items: num(r?.items), sales_minor: num(r?.sales_minor), profit_minor: whole(r?.profit_minor) })
 const tops = (v: unknown): Top[] => (Array.isArray(v) ? v : []).map((x: Record<string, unknown>) => ({ name: String(x.name ?? '?'), units: num(x.units) }))
 
 /** Sales, profit and best sellers from the database (dashboard_report) for one date range, plus the same number of days before it. */

@@ -25,7 +25,7 @@ export function itemNeeds(v: ItemFormValues, t: Tables): Need[] {
     return out
   }
   const blank = { ...blankKey('blank'), variant_id: v.variant_id, color_id: v.color_id, gsm_id: v.gsm_id, fabric_id: v.fabric_id, size_id: v.size_id }
-  if (keyComplete(blank)) out.push({ key: stockKey(blank), label: 'the blank shirt', quantity: 1 })
+  if (keyComplete(blank)) out.push({ key: stockKey(blank), label: 'the blank garment', quantity: 1 })
   for (const p of v.prints) {
     if (!p.design_id || !p.print_size_id) continue
     const art = String(t.designs?.find((d) => d.id === p.design_id)?.name ?? 'artwork')

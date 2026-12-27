@@ -3,6 +3,7 @@ import { formatMinor } from '../lib/money'
 import type { Tables } from '../orders/quote'
 import type { Costs, Margin } from '../pricing/pricing'
 import type { CatalogProduct } from '../pricing/types'
+import { specText } from '../reference/specs'
 import { useSignedUrls } from '../products/api'
 import { clearCart, lineKey, MAX_QUANTITY, removeLine, setQuantity, useCart, type CartLine } from './cart'
 import { choicePrice, stillOffered } from './items'
@@ -36,7 +37,7 @@ export function CartPopup({ products, tables, costs, margin, currency, onClose, 
                 <div className="cart-line__pic">{url ? <img src={url} alt="" /> : <ImageIcon size={20} aria-hidden="true" />}</div>
                 <div className="cart-line__what">
                   <strong>{name}</strong>
-                  <span className="muted">{nameIn('colors', l.color_id)} · {nameIn('sizes', l.size_id)} · {nameIn('gsm_options', l.gsm_id)} GSM · {nameIn('fabrics', l.fabric_id)}</span>
+                  <span className="muted">{nameIn('colors', l.color_id)} · {nameIn('sizes', l.size_id)}{specText(tables, l.gsm_id, l.fabric_id) && ` · ${specText(tables, l.gsm_id, l.fabric_id)}`}</span>
                   {quote ? <span className="muted">{money(quote.price)} each</span> : <span className="field__error">No longer offered. It will not be added to the order.</span>}
                 </div>
                 <div className="stepper" role="group" aria-label={`Quantity of ${name}`}>

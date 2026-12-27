@@ -1,6 +1,7 @@
 import { screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
+import { toReport } from '../dashboard/api'
 import { DashboardPage } from './DashboardPage'
 import { adminProfile, fakeAuth, renderWithAuth } from '../test/utils'
 import { stockKey, blankKey } from '../inventory/stock'
@@ -87,6 +88,10 @@ describe('DashboardPage', () => {
     expect(kpis).toHaveTextContent('2 units had no cost recorded')
     expect(within(kpis).getByText('Items sold').closest('.kpi')).toHaveTextContent('8')
     expect(within(kpis).getByText('Orders').closest('.kpi')).toHaveTextContent('LKR 2,400.00 average')
+  })
+
+  it('rounds a profit that arrives as a fraction, from averaged stock costs', () => {
+    expect(toReport({ period: { profit_minor: 63695.454545 } }).period.profit_minor).toBe(63695)
   })
 
   it('staff see sales and items but no profit', async () => {
