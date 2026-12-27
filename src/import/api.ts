@@ -14,7 +14,8 @@ export interface OrderResult {
   error?: string
   /** lower-case name -> id, for attaching pictures */
   artworks?: Record<string, string>
-  products?: Record<string, string>
+  /** by sheet row number: the catalogue product the row went into */
+  products?: Record<string, { id: string; name: string; new: boolean }>
   colors?: Record<string, string>
 }
 
@@ -93,7 +94,7 @@ export async function attachPictures(rows: ImportRow[], saved: OrderResult[], fi
         if (error) throw new Error('the picture was uploaded but could not be recorded.')
       })
     }
-    const id = s.products?.[r.cells['Product name'].toLowerCase()], color = s.colors?.[r.cells.Colour.toLowerCase()]
+    const id = s.products?.[r.no]?.id, color = s.colors?.[r.cells.Colour.toLowerCase()]
     const picture = r.cells['Product picture'] && file(r.cells['Product picture'])
     if (!id || !color || !picture || done.has(`${id}:${color}`)) continue
     done.add(`${id}:${color}`)

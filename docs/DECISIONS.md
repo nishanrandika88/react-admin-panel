@@ -576,7 +576,8 @@ Migration `20261221000400_order_contact_numbers.sql`.
 - **Each order saves completely or not at all** (`import_orders`). The check runs the same code and rolls it back.
 - **There is no old stock**, so each order records its items, prints and packing as bought on the order date and then used.
 - **Exact costs, nothing estimated:** the sheet gives the plain item and each print cost per row; a packing cost is written as `Name=cost` or typed once on the screen. The item cost is their sum (order packing shared between the order's items).
-- **Products** come from rows with the same product name; only sold variations are added.
+- **Products are decided by the system** (migration 20261227000100): one per type, artwork, print size and place. A matching product gets the sold variations; otherwise one is made and named from the artwork and type. The sheet's product name is ignored.
+- **The order is created on the date in the sheet**, as well as ordered, completed and delivered on it.
 - `imported_orders` remembers each Order ref, so running a file again skips what is already in.
 - Completed and delivered dates are set to the order date. Payment, refund and COD dates that the sheet does not have use the order date or the day of import.
 

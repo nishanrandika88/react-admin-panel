@@ -48,7 +48,8 @@ export type Costs = Record<string, string>
 
 export interface ImportPrint { artwork: string; source: 'in_house' | 'custom'; print_type: string; size: string; location: string; cost_minor: number }
 export interface ImportItem {
-  quantity: number; product_name: string; product: string; variant: string; color: string; size: string; gsm: string; fabric: string
+  /** the sheet row, to say which product each row went into */
+  row: number; quantity: number; product: string; variant: string; color: string; size: string; gsm: string; fabric: string
   prints: ImportPrint[]; packing: { name: string; cost_minor: number }[]; price_minor: number; cost_minor: number; blank_minor: number
   disposition: 'restock' | 'resell' | 'scrap' | 'hold' | null; return_reason: string | null
 }
@@ -98,8 +99,6 @@ export function checkRows(rows: ImportRow[], costs: Costs, ctx: {
     if (value === null) bad(no, typed ? `The cost of ${line.name} is not an amount.` : `Enter what one ${line.name} cost.`)
     return value ?? 0
   }
-  /** product name -> its design, and design -> product name */
-  const designOfName = new Map<string, string>(), nameOfDesign = new Map<string, string>()
   const orders: ImportOrder[] = []
 
   for (const [ref, group] of groups) {
@@ -213,16 +212,7 @@ export function checkRows(rows: ImportRow[], costs: Costs, ctx: {
         }
       } else if (c['Returned item'] || c['Refund amount']) bad(r.no, 'Choose what kind of return in the Returned column.')
 
-      const productName = c['Product name']
-      if (productName && product && variant) {
-        const design = [low(product), low(variant), ...prints.map((p) => `${low(p.location)}@${low(p.size)}=${low(p.artwork)}`).sort()].join('|')
-        const had = designOfName.get(low(productName))
-        if (had && had !== design) bad(r.no, `Product "${productName}" is used for a different type or prints on another row. Give it another name.`)
-        const other = nameOfDesign.get(design)
-        if (other && other !== low(productName)) bad(r.no, `This type and prints already belong to the product "${other}". Use the same Product name.`)
-        designOfName.set(low(productName), design); nameOfDesign.set(design, low(productName))
-      }
-      items.push({ quantity, product_name: productName, product, variant, color: c.Colour, size: c.Size, gsm, fabric, prints, packing,
+      items.push({ row: r.no, quantity, product, variant, color: c.Colour, size: c.Size, gsm, fabric, prints, packing,
         price_minor: price ?? 0, cost_minor: cost, blank_minor: plain ?? 0, disposition, return_reason: c['Return reason'] || null })
     }
 

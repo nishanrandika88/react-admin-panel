@@ -19,7 +19,7 @@ const run = (orders: unknown[], dry = false, user = admin) => asUser(db, user, a
   (await db.query<{ r: Row }>('select public.import_orders($1::jsonb, $2) r', [JSON.stringify(orders), dry])).rows[0]!.r)
 
 const item = (o: Row = {}) => ({
-  quantity: 1, product_name: 'Street Tee', product: 'T-shirt', variant: 'oversize', color: 'Black', size: '2XL', gsm: '220', fabric: 'cotton',
+  row: 2, quantity: 1, product: 'T-shirt', variant: 'oversize', color: 'Black', size: '2XL', gsm: '220', fabric: 'cotton',
   prints: [{ artwork: 'Tokyo', source: 'in_house', print_type: 'DTF', size: 'A3', location: 'Front', cost_minor: 30000 }],
   packing: [{ name: 'New Tag', cost_minor: 2000 }], price_minor: 220000, cost_minor: 148000, blank_minor: 116000, ...o,
 })
@@ -54,6 +54,19 @@ describe('import_orders', () => {
     expect((await q('select coalesce(sum(reserved), 0)::int n from public.stock_availability'))[0]!.n).toBe(0)
   })
 
+  it('names products by their design, adds to an existing one, and creates orders on their own date', async () => {
+    const back = { artwork: 'Tokyo', source: 'in_house', print_type: 'DTF', size: 'A4', location: 'Back', cost_minor: 20000 }
+    const r = await run([
+      order('O1', { items: [item(), item({ row: 3, prints: [], cost_minor: 118000 }), item({ row: 4, prints: [back] })] }),
+      order('O2', { date: '2026-10-05', status: 'new', items: [item({ row: 5, color: 'White' })] }),
+    ])
+    expect(r.orders.map((x: Row) => x.error)).toEqual([undefined, undefined])
+    expect((await q('select name from public.catalog_products order by name')).map((x) => x.name)).toEqual(['Plain Oversize t-shirt', 'Tokyo - Oversize t-shirt', 'Tokyo - Oversize t-shirt - A4 back'])
+    expect(r.orders[1].products['5']).toMatchObject({ name: 'Tokyo - Oversize t-shirt', new: true })
+    expect((await run([order('O3', { items: [item({ row: 2, size: 'M' })] })])).orders[0].products['2']).toMatchObject({ name: 'Tokyo - Oversize t-shirt', new: false })
+    expect(await q("select created_at::date::text c, ordered_date::text d from public.orders where display_id <> 'ORD-000003' order by 2")).toEqual([{ c: '2026-10-01', d: '2026-10-01' }, { c: '2026-10-05', d: '2026-10-05' }])
+  })
+
   it('adds variations to one product and keeps a newer price for a repeated choice', async () => {
     await run([order('O1'), order('O2', { date: '2026-10-05', items: [item({ color: 'White', price_minor: 230000 }), item({ size: 'M' })] })])
     const p = await q('select cardinality(color_ids) c, cardinality(size_ids) s, price_rows from public.catalog_products')
@@ -64,7 +77,7 @@ describe('import_orders', () => {
   })
 
   it('a failed order leaves nothing, the others are saved, and running again skips them', async () => {
-    const bad = order('O2', { items: [item({ product_name: '', color: 'Pink', price_minor: 1000 })] })
+    const bad = order('O2', { items: [item({ color: 'Pink', price_minor: 1000 })] })
     const r = await run([order('O1'), bad])
     expect(r.orders.map((x: Row) => x.result)).toEqual(['saved', 'failed'])
     expect(r.orders[1].error).toMatch(/below the item cost/)
@@ -79,7 +92,7 @@ describe('import_orders', () => {
       order('O1', { payment_type: 'cod', cod: 'received' }),
       order('O2', { status: 'ready' }),
       order('O3', { status: 'new', payment_type: 'cod' }),
-      order('O4', { items: [back('resell'), back('restock', { prints: [], product_name: '', blank_minor: 146000 })], return: { kind: 'customer_return', reason: 'Wrong size', refund_minor: 220000 } }),
+      order('O4', { items: [back('resell'), back('restock', { row: 3, prints: [], blank_minor: 146000 })], return: { kind: 'customer_return', reason: 'Wrong size', refund_minor: 220000 } }),
       order('O5', { status: 'dispatched', payment_type: 'cod', items: [back('hold')], return: { kind: 'failed_delivery', reason: 'Not home' } }),
     ])
     expect(r.orders.map((x: Row) => [x.ref, x.error])).toEqual([['O1', undefined], ['O2', undefined], ['O3', undefined], ['O4', undefined], ['O5', undefined]])
@@ -98,10 +111,11 @@ describe('import_orders', () => {
 
   it('takes an item without GSM or fabric, and adds a new size to a category that lists its sizes', async () => {
     await db.exec("update public.products set needs_gsm = false, needs_fabric = false, size_ids = array(select id from public.sizes where label = 'M') where name = 'shorts'")
-    const shorts = item({ product_name: '', product: 'Shorts', variant: 'cargo', size: '32', gsm: 'N/A', fabric: 'N/A', prints: [] })
+    const shorts = item({ product: 'Shorts', variant: 'cargo', size: '32', gsm: 'N/A', fabric: 'N/A', prints: [] })
     expect((await run([order('O1', { items: [shorts] })])).orders[0].error).toBeUndefined()
     expect(await q("select z.label from public.products p join public.sizes z on z.id = any (p.size_ids) where p.name = 'shorts' order by 1")).toEqual([{ label: '32' }, { label: 'M' }])
     expect(await q('select g.is_none g, f.is_none f from public.order_items i join public.gsm_options g on g.id = i.gsm_id join public.fabrics f on f.id = i.fabric_id')).toEqual([{ g: true, f: true }])
+    await db.exec('update public.catalog_products set archived_at = now()')
     const id = (await q('select id from public.order_items'))[0]!.id
     const made = await asUser(db, admin, async () => (await db.query<Row>('select public.save_item_as_product($1) id', [id])).rows[0]!.id)
     expect((await q('select name from public.catalog_products where id = $1', [made]))[0]!.name).toBe('cargo · Black · 32 · plain')

@@ -96,6 +96,8 @@ export function ImportPage() {
     return step === 'done' ? [`Saved ${res.order_no}`, ''] : ['Ready', '']
   }
 
+  const productOf = (r: ImportRow) => results.get(r.cells['Order ref'])?.products?.[r.no]
+
   const download = () => {
     const url = URL.createObjectURL(new Blob(['﻿', resultCsv(rows, outcome)], { type: 'text/csv;charset=utf-8' }))
     const a = document.createElement('a')
@@ -189,7 +191,7 @@ export function ImportPage() {
                     return (
                       <tr key={r.no}>
                         <td>{r.no}</td>
-                        <td className="import-grid__result"><span className={`badge ${tone}`}>{state}</span>{problem && <span className={tone === 'badge--danger' ? 'field__error' : 'muted'}>{problem}</span>}{checked.itemCost.has(r.no) && <span className="muted">Item cost {money(checked.itemCost.get(r.no)!)}</span>}</td>
+                        <td className="import-grid__result"><span className={`badge ${tone}`}>{state}</span>{problem && <span className={tone === 'badge--danger' ? 'field__error' : 'muted'}>{problem}</span>}{productOf(r) && <span className="muted">{productOf(r)!.new ? 'New product' : 'Adds to'}: {productOf(r)!.name}</span>}{checked.itemCost.has(r.no) && <span className="muted">Item cost {money(checked.itemCost.get(r.no)!)}</span>}</td>
                         {COLUMNS.map((c) => (
                           <td key={c}><input aria-label={`${c}, row ${r.no}`} className={WIDE.has(c) ? 'import-grid__wide' : undefined} value={r.cells[c]} disabled={!!busy || step === 'done'} onChange={(e) => edit(r.no, c, e.target.value)} /></td>
                         ))}
