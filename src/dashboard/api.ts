@@ -22,9 +22,10 @@ export const useStatusCounts = () => useQuery({
 export interface Top { name: string; units: number }
 export interface Totals { orders: number; items: number; sales_minor: number; profit_minor: number | null }
 export interface Report {
-  period: Totals & { uncosted_units: number | null }
+  period: Totals & { uncosted_units: number | null; return_courier_minor: number | null }
   previous: Totals
   months: { month: string; orders: number; items: number; sales_minor: number; profit_minor: number | null }[]
+  days: { day: string; orders: number; items: number; sales_minor: number; profit_minor: number | null }[]
   designs: Top[]; colors: Top[]; sizes: Top[]; products: Top[]; places: Top[]
 }
 
@@ -40,9 +41,10 @@ export function toReport(raw: unknown): Report {
   const r = (raw && typeof raw === 'object' ? raw : {}) as Record<string, unknown>
   const period = (r.period ?? {}) as Record<string, unknown>
   return {
-    period: { ...totals(period), uncosted_units: numOrNull(period.uncosted_units) },
+    period: { ...totals(period), uncosted_units: numOrNull(period.uncosted_units), return_courier_minor: numOrNull(period.return_courier_minor) },
     previous: totals(r.previous as Record<string, unknown> | undefined),
     months: (Array.isArray(r.months) ? r.months : []).map((m: Record<string, unknown>) => ({ month: String(m.month).slice(0, 10), orders: num(m.orders), items: num(m.items), sales_minor: num(m.sales_minor), profit_minor: numOrNull(m.profit_minor) })),
+    days: (Array.isArray(r.days) ? r.days : []).map((d: Record<string, unknown>) => ({ day: String(d.day).slice(0, 10), orders: num(d.orders), items: num(d.items), sales_minor: num(d.sales_minor), profit_minor: numOrNull(d.profit_minor) })),
     designs: tops(r.designs), colors: tops(r.colors), sizes: tops(r.sizes), products: tops(r.products), places: tops(r.places),
   }
 }

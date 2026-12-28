@@ -33,12 +33,21 @@ export function ReturnCard({ ret, lines, refunds, tables, isAdmin, today, digits
   const money = (n: number) => formatMinor(n, cur, digits)
   const refunded = refunds.reduce((s, r) => s + r.amount_minor, 0)
 
+  const [courier, setCourier] = useState(ret.courier_cost_minor ? (ret.courier_cost_minor / 10 ** digits).toFixed(digits) : '')
+  const [saved, setSaved] = useState(false)
+
   const go = async (op: Parameters<typeof w.mutateAsync>[0]) => { setErr(null); try { await w.mutateAsync(op); return true } catch (e) { setErr((e as Error).message); return false } }
 
   const receive = async () => {
     const out = lines.map((l) => ({ line_id: l.id, disposition: pick[l.id]?.d ?? '', note: pick[l.id]?.note ?? '' }))
     if (out.some((x) => !x.disposition)) return setErr('Choose what to do with every item.')
     await go({ op: 'receive', returnId: ret.id, lines: out as { line_id: string; disposition: Disposition; note: string }[], receivedOn: date })
+  }
+  const saveCourier = async () => {
+    setSaved(false)
+    const minor = courier.trim() === '' ? null : parseMoney(courier, digits)
+    if (courier.trim() !== '' && minor === null) return setErr('Enter the amount paid to the courier, e.g. 450.00.')
+    if (await go({ op: 'courier', returnId: ret.id, amountMinor: minor })) setSaved(true)
   }
   const refund = async () => {
     const minor = parseMoney(amount, digits)
@@ -103,6 +112,14 @@ export function ReturnCard({ ret, lines, refunds, tables, isAdmin, today, digits
           )}
         </div>
       )}
+      {ret.status !== 'cancelled' && (isAdmin ? (
+        <div className="inline-form">
+          <div className="field"><label htmlFor={`cc-${ret.id}`}>{`Courier charge we paid (${cur})`}</label>
+            <input id={`cc-${ret.id}`} inputMode="decimal" value={courier} onChange={(e) => { setCourier(e.target.value); setSaved(false) }} /></div>
+          <button type="button" className="btn" disabled={w.isPending} onClick={() => void saveCourier()}>Save courier charge</button>
+          {saved && <span role="status" className="muted">Saved</span>}
+        </div>
+      ) : ret.courier_cost_minor ? <p>Courier charge we paid: {money(ret.courier_cost_minor)}</p> : null)}
       {ret.status !== 'cancelled' && (
         <section aria-label="Refunds" className="stack">
           <h4>Refunds{refunds.length > 0 ? ` — ${money(refunded)} so far` : ''}</h4>

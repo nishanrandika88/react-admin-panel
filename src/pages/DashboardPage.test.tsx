@@ -55,6 +55,7 @@ beforeEach(() => {
     period: { orders: 5, items: 8, sales_minor: 1200000, profit_minor: 450000, uncosted_units: 2 },
     previous: { orders: 4, items: 4, sales_minor: 800000, profit_minor: 500000 },
     months,
+    days: [{ day: '2026-12-01', orders: 1, items: 2, sales_minor: 500000, profit_minor: 100000 }, { day: '2026-12-02', orders: 0, items: 0, sales_minor: 0, profit_minor: 0 }],
     designs: [{ name: 'Tiger', units: 6 }, { name: 'Wave', units: 2 }],
     colors: [{ name: 'Black', units: 5 }], sizes: [{ name: 'M', units: 4 }], products: [{ name: 'T-shirt › oversize', units: 8 }], places: [{ name: 'left chest', units: 7 }],
   }
@@ -115,8 +116,18 @@ describe('DashboardPage', () => {
     expect(screen.getByRole('button', { name: 'Last month' })).toHaveAttribute('aria-pressed', 'true')
   })
 
-  it('lists the monthly bars as text and the fast movers per artwork, colour, size, garment and place', async () => {
+  it('charts a month day by day, with the tabs above as the only choice', async () => {
     renderWithAuth(<DashboardPage />, admin())
+    const days = await screen.findByRole('list', { name: 'Sales by day' })
+    expect(within(days).getAllByRole('listitem')).toHaveLength(2)
+    expect(days).toHaveTextContent('1 Dec 26: sales LKR 5,000.00, profit LKR 1,000.00, 2 items, 1 orders.')
+    expect(screen.queryByRole('navigation', { name: 'Chart range' })).not.toBeInTheDocument()
+  })
+
+  it('lists the monthly bars as text and the fast movers per artwork, colour, size, garment and place', async () => {
+    db.report = { ...(db.report as object), days: [] }
+    renderWithAuth(<DashboardPage />, admin())
+    await userEvent.click(await screen.findByRole('button', { name: 'Last 12 months' }))
     const chart = await screen.findByRole('list', { name: 'Sales by month' })
     expect(within(chart).getAllByRole('listitem')).toHaveLength(12)
     expect(chart).toHaveTextContent('Dec 26: sales LKR 11,000.00, profit LKR 4,400.00, 22 items, 11 orders.')

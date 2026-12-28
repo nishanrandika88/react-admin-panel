@@ -62,6 +62,22 @@ describe('dashboard_report', () => {
     await db.query("insert into public.transfer_movements (design_id, print_size_id, movement_type, quantity, unit_cost_minor, moved_on) values ($1,$2,'receipt',10,20000,current_date)", [R.design, R.a4])
   })
 
+  it('takes the courier charge paid on a return off the profit, even after the order is cancelled; only an admin records it', async () => {
+    const id = await save(staff, orderJson({ payment_type: 'cod' }), [itemJson()])
+    await db.query("update public.order_items set status='done' where order_id=$1", [id])
+    await db.query("update public.orders set status='ready' where id=$1", [id])
+    await db.query("update public.orders set status='dispatched', tracking_number='T1' where id=$1", [id])
+    const item = (await one<{ id: string }>('select id from public.order_items where order_id=$1', [id])).id
+    const ret = (await as<{ r: string }>(staff, "select public.open_return($1,'customer_return','No answer',$2,gen_random_uuid()) as r", [id, [item]])).rows[0]!.r
+    await expect(as(staff, 'select public.set_return_courier_cost($1,45000)', [ret])).rejects.toThrow(/administrator/)
+    await as(admin, 'select public.set_return_courier_cost($1,45000)', [ret])
+    await db.query("update public.orders set status='cancelled', cancel_reason='Rejected' where id=$1", [id])
+    const r = await report(admin, monthStart(), today())
+    expect(r.period).toMatchObject({ orders: 0, sales_minor: 0, profit_minor: -45000, return_courier_minor: 45000 })
+    expect(r.months.at(-1).profit_minor).toBe(-45000)
+    expect((await report(staff, monthStart(), today())).period.return_courier_minor).toBeNull()
+  })
+
   it('counts sales (without the courier), items, profit from average receipt cost, and what sells most', async () => {
     const id = await save(staff, orderJson(), [itemJson(), itemJson({ color_id: R.white, size_id: R.M })])
     const o = (await db.query<Row>('select * from public.orders where id=$1', [id])).rows[0]!
@@ -80,6 +96,9 @@ describe('dashboard_report', () => {
     expect(r.months).toHaveLength(3)
     expect(r.months.at(-1).items).toBe(2)
     expect(r.months[0].orders).toBe(0)
+    expect(r.days).toHaveLength(Number(today().slice(8)))
+    expect((await report(admin, '2026-01-01', '2026-12-01')).days).toEqual([])
+    expect(r.days.at(-1)).toMatchObject({ day: today(), orders: 1, items: 2, sales_minor: sales, profit_minor: r.period.profit_minor })
   })
 
   it('leaves out cancelled orders and takes recorded refunds off the sales', async () => {
@@ -100,6 +119,7 @@ describe('dashboard_report', () => {
     expect(r.period.profit_minor).toBeNull()
     expect(r.period.uncosted_units).toBeNull()
     expect(r.months.at(-1).profit_minor).toBeNull()
+    expect(r.days.at(-1).profit_minor).toBeNull()
   })
 
   it('compares with the same number of days before, and rejects a bad range', async () => {

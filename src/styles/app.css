@@ -458,6 +458,7 @@ tbody tr:hover > :first-child::before { transform: scaleY(1); }
 .kpi__delta .muted { color: var(--color-text-muted); }
 
 .bars { list-style: none; margin: 0; padding: 0; display: grid; grid-auto-flow: column; grid-auto-columns: minmax(0, 1fr); gap: var(--space-1); align-items: end; height: 11rem; }
+.bars--days { gap: 2px; }
 .bars__col { display: grid; grid-template-rows: 1fr auto; gap: var(--space-1); height: 100%; min-width: 0; }
 .bars__track { display: flex; align-items: flex-end; justify-content: center; min-height: 0; }
 .bars__bar { position: relative; display: flex; align-items: flex-end; width: min(100%, 2rem); min-height: 2px; border-radius: 4px 4px 0 0; background: color-mix(in srgb, var(--color-info) 38%, var(--color-surface)); overflow: hidden; }
@@ -716,3 +717,20 @@ tbody tr:hover > :first-child::before { transform: scaleY(1); }
 .import-grid input.import-grid__wide { width: 14rem; }
 .import-grid__result > * { display: block; width: max-content; max-width: 18rem; font-size: 0.75rem; }
 .import-doubt { display: flex; align-items: center; }
+
+/* ---- stock overview: colour x size counts ---- */
+.table-wrap table.stock-grid { display: table; width: 100%; min-width: 100%; }
+.stock-overview dd { margin: 0; }
+.stock-overview .inline-form .field { flex: 0 0 14rem; }
+.stock-grid th, .stock-grid td { text-align: center; font-variant-numeric: tabular-nums; white-space: nowrap; }
+.stock-grid th:first-child { text-align: left; position: sticky; left: 0; background: var(--color-surface); }
+.stock-grid__dot { display: inline-block; width: 0.75rem; height: 0.75rem; margin-right: 0.4rem; border-radius: 999px; border: 1px solid var(--color-border); vertical-align: -1px; }
+.stock-grid__cell strong { font-size: 1rem; }
+.stock-grid__cell--ok { background: #e7f5ec; }
+.stock-grid__cell--low { background: var(--color-warning-bg); color: var(--color-warning); }
+.stock-grid__cell--none { color: var(--color-text-muted); }
+.stock-grid__cell--short { background: var(--color-danger-bg); color: var(--color-danger); }
+.stock-grid__more { display: block; font-size: 0.7rem; color: var(--color-text-muted); }
+.stock-grid__total, .stock-grid tfoot td, .stock-grid tfoot th { font-weight: 600; }
+.stock-legend { display: flex; flex-wrap: wrap; gap: var(--space-2); font-size: 0.75rem; }
+.stock-legend span { padding: 0.1rem 0.5rem; border: 1px solid var(--color-border); border-radius: 999px; }

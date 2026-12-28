@@ -49,6 +49,7 @@ function Headline({ report, money, admin }: { report: Report; money: (n: number)
       {admin && p.profit_minor !== null && q.profit_minor !== null && (
         <Kpi icon={CircleDollarSign} label="Estimated profit" value={money(p.profit_minor)} tone="success">
           <Change cur={p.profit_minor} prev={q.profit_minor} />
+          {(p.return_courier_minor ?? 0) > 0 && <span className="kpi__note muted">After {money(p.return_courier_minor!)} courier charge on returns</span>}
           {(p.uncosted_units ?? 0) > 0 && <span className="kpi__note muted">{p.uncosted_units} units had no cost recorded</span>}
         </Kpi>
       )}
@@ -58,26 +59,42 @@ function Headline({ report, money, admin }: { report: Report; money: (n: number)
   )
 }
 
-/** Twelve months of sales as bars (profit as a darker bar over it for admins). Each month is also readable as text. */
-function MonthChart({ report, money, admin }: { report: Report; money: (n: number) => string; admin: boolean }) {
-  const months = report.months
-  const max = Math.max(1, ...months.map((m) => m.sales_minor))
+interface Bar { key: string; name: string; tick: string; orders: number; items: number; sales_minor: number; profit_minor: number | null }
+
+/** Sales as bars (profit as a darker bar over it for admins). Each bar is also readable as text. */
+function BarChart({ label, bars, money, admin }: { label: string; bars: Bar[]; money: (n: number) => string; admin: boolean }) {
+  const max = Math.max(1, ...bars.map((b) => b.sales_minor))
   return (
-    <ol className="bars" aria-label="Sales by month">
-      {months.map((m) => {
-        const sales = Math.max(0, m.sales_minor)
-        const profit = admin && m.profit_minor !== null ? Math.max(0, Math.min(m.profit_minor, sales)) : 0
+    <ol className={`bars${bars.length > 12 ? ' bars--days' : ''}`} aria-label={label}>
+      {bars.map((b) => {
+        const sales = Math.max(0, b.sales_minor)
+        const profit = admin && b.profit_minor !== null ? Math.max(0, Math.min(b.profit_minor, sales)) : 0
         return (
-          <li key={m.month} className="bars__col" title={`${monthLabel(m.month)}: ${money(m.sales_minor)} sales, ${m.items} items`}>
-            <span className="sr-only">{monthLabel(m.month)}: sales {money(m.sales_minor)}{admin && m.profit_minor !== null ? `, profit ${money(m.profit_minor)}` : ''}, {m.items} items, {m.orders} orders.</span>
+          <li key={b.key} className="bars__col" title={`${b.name}: ${money(b.sales_minor)} sales, ${b.items} items`}>
+            <span className="sr-only">{b.name}: sales {money(b.sales_minor)}{admin && b.profit_minor !== null ? `, profit ${money(b.profit_minor)}` : ''}, {b.items} items, {b.orders} orders.</span>
             <span className="bars__track" aria-hidden="true">
               <span className="bars__bar" style={{ height: `${(sales / max) * 100}%` }}>{profit > 0 && <span className="bars__profit" style={{ height: `${(profit / sales) * 100}%` }} />}</span>
             </span>
-            <span className="bars__label" aria-hidden="true">{monthLabel(m.month)}</span>
+            <span className="bars__label" aria-hidden="true">{b.tick}</span>
           </li>
         )
       })}
     </ol>
+  )
+}
+
+/** The chosen period as bars: each day when it is up to a month long, otherwise each month. */
+function SalesChart({ report, from, money, admin }: { report: Report; from: string; money: (n: number) => string; admin: boolean }) {
+  const daily = report.days.length > 0
+  const bars: Bar[] = daily
+    ? report.days.map((d) => ({ ...d, key: d.day, name: `${Number(d.day.slice(8))} ${monthLabel(`${d.day.slice(0, 7)}-01`)}`, tick: String(Number(d.day.slice(8))) }))
+    : report.months.filter((m) => m.month.slice(0, 7) >= from.slice(0, 7)).map((m) => ({ ...m, key: m.month, name: monthLabel(m.month), tick: monthLabel(m.month) }))
+  const title = daily ? 'Sales by day' : 'Sales by month'
+  return (
+    <div className="card">
+      <h3>{title} <span className="muted bars__legend"><span className="bars__swatch" />Sales{admin && <><span className="bars__swatch bars__swatch--profit" />Profit</>}</span></h3>
+      <BarChart label={title} bars={bars} money={money} admin={admin} />
+    </div>
   )
 }
 
@@ -114,7 +131,7 @@ function Sales() {
   return (
     <section aria-labelledby="sales-title" className="stack">
       <div className="page-head">
-        <h2 id="sales-title">Sales <InfoTip label="About these figures">Orders count in the month of their order date; cancelled orders are left out. Sales = order total without the courier charge, minus refunds. {admin ? 'Estimated profit = sales minus what the stock used cost (the average price you paid on receipts). Stock received without a cost counts as free, so it is listed.' : ''}</InfoTip></h2>
+        <h2 id="sales-title">Sales <InfoTip label="About these figures">Orders count in the month of their order date; cancelled orders are left out. Sales = order total without the courier charge, minus refunds. {admin ? 'Estimated profit = sales minus what the stock used cost (the average price you paid on receipts) and the courier charges you paid on returns. Stock received without a cost counts as free, so it is listed.' : ''}</InfoTip></h2>
         <nav aria-label="Period"><ul className="tabs tabs--flush">
           {PRESETS.map((p) => <li key={p.id}><button type="button" className="btn" aria-pressed={preset === p.id} onClick={() => setPreset(p.id)}>{p.label}</button></li>)}
         </ul></nav>
@@ -123,10 +140,7 @@ function Sales() {
       {q.isPending ? <LoadingState label="Loading sales…" /> : q.isError ? <ErrorState message={q.error.message} onRetry={() => void q.refetch()} /> : (
         <>
           <Headline report={q.data} money={money} admin={admin} />
-          <div className="card">
-            <h3>Last 12 months <span className="muted bars__legend"><span className="bars__swatch" />Sales{admin && <><span className="bars__swatch bars__swatch--profit" />Profit</>}</span></h3>
-            <MonthChart report={q.data} money={money} admin={admin} />
-          </div>
+          <SalesChart report={q.data} from={from} money={money} admin={admin} />
           <h2 id="fast-title">Fast moving <span className="muted fast__when">({label})</span></h2>
           <div className="tops" aria-labelledby="fast-title">
             <TopList title="Artworks" rows={q.data.designs} />

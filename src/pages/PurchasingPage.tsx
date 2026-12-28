@@ -1,5 +1,6 @@
 import { useState, type FormEvent } from 'react'
-import { PackageCheck, Plus } from 'lucide-react'
+import { Boxes, PackageCheck, Plus } from 'lucide-react'
+import { Link } from 'react-router-dom'
 import { useIsAdmin } from '../catalog/api'
 import { EmptyState, ErrorState, LoadingState } from '../components/StateViews'
 import { InfoTip } from '../components/InfoTip'
@@ -231,7 +232,10 @@ export function PurchasingPage() {
     <>
       <div className="page-head">
         <h1>Purchasing <InfoTip label="About purchasing">A purchase order is a plan: it does not add stock. The supplier's code and cost are remembered when you place it. Stock goes up only when you record goods received. Quantities still to arrive show as inbound under Inventory → Availability.</InfoTip></h1>
-        {isAdmin && view.kind === 'list' && <button type="button" className="btn btn--primary" onClick={() => setView({ kind: 'new' })}><Plus size={16} aria-hidden="true" /> New purchase order</button>}
+        {view.kind === 'list' && <span className="row-actions">
+          <Link className="btn" to="/inventory"><Boxes size={16} aria-hidden="true" /> Check current stock</Link>
+          {isAdmin && <button type="button" className="btn btn--primary" onClick={() => setView({ kind: 'new' })}><Plus size={16} aria-hidden="true" /> New purchase order</button>}
+        </span>}
       </div>
       {view.kind === 'new' && <PoEditor ctx={ctx} po={null} lines={[]} onDone={(id) => setView(id ? { kind: 'detail', id } : { kind: 'list' })} />}
       {view.kind === 'edit' && current && <PoEditor ctx={ctx} po={current} lines={linesOf(current.id)} onDone={(id) => setView(id ? { kind: 'detail', id } : { kind: 'list' })} />}

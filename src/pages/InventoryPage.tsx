@@ -6,6 +6,7 @@ import { useStock, useStockMutation } from '../inventory/api'
 import { AvailabilityPanel, describeAvailability } from '../inventory/AvailabilityPanel'
 import { useCatalog, useTransferMovement, type Availability } from '../products/api'
 import { StockItemPicker } from '../inventory/StockItemPicker'
+import { StockOverview } from '../inventory/StockOverview'
 import { blankKey, describeKey, keyColumns, keyComplete, keyFromRow, KIND_LABEL, lowStockRows, stockRows, type Kind, type StockKey } from '../inventory/stock'
 import { formatMinor } from '../lib/money'
 import { todayIn, useShopSettings } from '../orders/api'
@@ -16,8 +17,8 @@ import { PackagePlus, SlidersHorizontal } from 'lucide-react'
 import { TableCard } from '../components/TableCard'
 import { Paged } from '../components/usePaged'
 
-type Tab = 'levels' | 'availability' | 'receive' | 'adjust' | 'history'
-const TAB_LABEL: Record<Tab, string> = { levels: 'Stock levels', availability: 'Availability', receive: 'Receive stock', adjust: 'Adjust stock', history: 'History' }
+type Tab = 'overview' | 'levels' | 'availability' | 'receive' | 'adjust' | 'history'
+const TAB_LABEL: Record<Tab, string> = { overview: 'Stock overview', levels: 'Stock levels', availability: 'Availability', receive: 'Receive stock', adjust: 'Adjust stock', history: 'History' }
 
 function MoveForm({ type, data, today, initial, startWithPrints = false, initialPrint }: { type: 'receipt' | 'adjustment'; data: RefData; today: string; initial: StockKey; startWithPrints?: boolean; initialPrint?: { design: string; size: string } }) {
   const m = useStockMutation()
@@ -156,9 +157,9 @@ export function InventoryPage() {
   const cat = useCatalog()
   const settings = useShopSettings()
   const isAdmin = useIsAdmin()
-  const [tab, setTab] = useState<Tab>('levels')
-  // The dashboard links here with ?kind=blank|print|packing&low=1
+  // The dashboard links here with ?kind=blank|print|packing&low=1; those open the line list, otherwise the overview comes first
   const [sp, setSp] = useSearchParams()
+  const [tab, setTab] = useState<Tab>(sp.has('kind') || sp.has('low') ? 'levels' : 'overview')
   const kindParam = sp.get('kind')
   const [kind, setKind] = useState<Kind>(kindParam === 'blank' || kindParam === 'packing' ? kindParam : 'blank')
   const lowOnly = sp.get('low') === '1'
@@ -176,7 +177,7 @@ export function InventoryPage() {
   const t = data.tables
   const today = todayIn(settings.data.timezone)
   const money = (n: number) => formatMinor(n, data.settings.currency_code, data.settings.currency_minor_digits)
-  const tabs: Tab[] = isAdmin ? ['levels', 'availability', 'receive', 'adjust', 'history'] : ['levels', 'availability', 'receive', 'history']
+  const tabs: Tab[] = isAdmin ? ['overview', 'levels', 'availability', 'receive', 'adjust', 'history'] : ['overview', 'levels', 'availability', 'receive', 'history']
   const go = (to: Tab, k: StockKey, prints = false, print?: { design: string; size: string }) => { setPrefill(k); setPrintsPrefill(prints); setPrintPrefill(print); setFormKey((n) => n + 1); setTab(to) }
 
   const designName = (id: string) => cat.data?.designs.find((d) => d.id === id)?.name ?? '?'
@@ -258,6 +259,8 @@ export function InventoryPage() {
           )}
         </section>
       )}
+
+      {tab === 'overview' && <StockOverview tables={t} alerts={stock.data.alerts} />}
 
       {tab === 'availability' && <AvailabilityPanel tables={t} />}
 

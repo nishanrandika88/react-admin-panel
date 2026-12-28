@@ -588,3 +588,15 @@ Migration `20261221000400_order_contact_numbers.sql`.
 - **Size and switch rules are applied by the screens and the import**, not by database constraints, so records saved before a change stay valid and still show what they hold.
 - **Import:** GSM and fabric cells are left blank for such a category; a new size on a category that lists its sizes is added to its list.
 - **Artworks** are not tied to a category.
+
+## Dashboard sales chart (migration 20261227000200)
+
+- The chart has no tabs of its own: it follows the period buttons, by day for up to 31 days and by month for longer.
+
+## Stock overview for buying (no migration)
+
+Inventory opens on a colour × size grid of blank garments, per category and type, built from `stock_availability`. A cell is what can still be sold (on hand minus reserved), with anything already on a purchase order shown as "coming". Totals add only positive cells, so a shortage in one size never hides stock in another; shortages are counted separately. Links from the dashboard (`?kind=` or `?low=1`) still open Stock levels.
+
+## Courier charge on returns (migration 20261228000100)
+
+Each return holds one amount: what the shop paid the courier for that parcel. An admin enters it on the return. The dashboard takes it off the estimated profit, dated by the order's date, and still does after the order is cancelled. No payment date or reference is kept. Apply the migration before deploying the screens that read the new column.

@@ -1,9 +1,10 @@
-export type Preset = 'this_month' | 'last_month' | 'last_30' | 'this_year'
+export type Preset = 'this_month' | 'last_month' | 'last_30' | 'this_year' | 'last_12'
 export const PRESETS: { id: Preset; label: string }[] = [
   { id: 'this_month', label: 'This month' },
   { id: 'last_month', label: 'Last month' },
   { id: 'last_30', label: 'Last 30 days' },
   { id: 'this_year', label: 'This year' },
+  { id: 'last_12', label: 'Last 12 months' },
 ]
 
 const iso = (d: Date) => d.toISOString().slice(0, 10)
@@ -18,6 +19,7 @@ export function rangeFor(preset: Preset, today: string): { from: string; to: str
     case 'last_month': return { from: iso(new Date(Date.UTC(y, m - 1, 1))), to: iso(new Date(Date.UTC(y, m, 0))) }
     case 'last_30': return { from: iso(new Date(t.getTime() - 29 * 86_400_000)), to: today }
     case 'this_year': return { from: iso(new Date(Date.UTC(y, 0, 1))), to: today }
+    case 'last_12': return { from: iso(new Date(Date.UTC(y, m - 11, 1))), to: today }
   }
 }
 

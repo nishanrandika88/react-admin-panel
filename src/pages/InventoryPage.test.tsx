@@ -52,7 +52,7 @@ const tab = (n: string) => userEvent.click(screen.getByRole('button', { name: n 
 
 describe('InventoryPage', () => {
   it('prints: each line has Receive and Adjust that open the form on that artwork and print size', async () => {
-    renderWithAuth(<InventoryPage />, admin())
+    renderWithAuth(<InventoryPage />, admin(), '/inventory?kind=blank')
     await userEvent.click(await screen.findByRole('button', { name: 'Prints (by artwork)' }))
     await userEvent.click(await screen.findByRole('button', { name: /^Receive stock for / }))
     expect(screen.getByLabelText('Stock type')).toHaveValue('prints')
@@ -65,14 +65,14 @@ describe('InventoryPage', () => {
   })
 
   it('prints: staff get Receive but not Adjust on a print line', async () => {
-    renderWithAuth(<InventoryPage />, staff())
+    renderWithAuth(<InventoryPage />, staff(), '/inventory?kind=blank')
     await userEvent.click(await screen.findByRole('button', { name: 'Prints (by artwork)' }))
     expect(await screen.findByRole('button', { name: /^Receive stock for / })).toBeInTheDocument()
     expect(screen.queryByRole('button', { name: /^Adjust stock for / })).not.toBeInTheDocument()
   })
 
   it('the Receive and Adjust forms start on the stock type you were looking at: packing items and prints too', async () => {
-    renderWithAuth(<InventoryPage />, admin())
+    renderWithAuth(<InventoryPage />, admin(), '/inventory?kind=blank')
     await userEvent.click(await screen.findByRole('button', { name: 'Packing items' }))
     await tab('Receive stock')
     expect(screen.getByLabelText('Stock type')).toHaveValue('packing')
@@ -90,7 +90,7 @@ describe('InventoryPage', () => {
   })
 
   it('opens on Blank garments, and the Receive and Adjust forms also start on Blank garments', async () => {
-    renderWithAuth(<InventoryPage />, admin())
+    renderWithAuth(<InventoryPage />, admin(), '/inventory?kind=blank')
     expect(await screen.findByRole('button', { name: 'Blank garments' })).toHaveAttribute('aria-pressed', 'true')
     expect(screen.getByRole('button', { name: 'Packing items' })).toHaveAttribute('aria-pressed', 'false')
     await tab('Receive stock')
@@ -275,5 +275,20 @@ describe('InventoryPage', () => {
     expect(row).toHaveTextContent('−2')
     expect(row).toHaveTextContent('ORD-000007 was dispatched')
     expect(row).toHaveTextContent('2026-12-12')
+  })
+  it('opens on the stock overview: colours by sizes with what is available, reserved and on the way', async () => {
+    db.data.sizes = [{ id: 'z1', label: 'M', sort_order: 1, archived_at: null }, { id: 'z2', label: 'L', sort_order: 2, archived_at: null }]
+    db.data.stock_availability = [
+      { stock_key: 'blank:v1:c1:g1:f1:z1:::', kind: 'blank', on_hand: '7', reserved: '2', available: '5', inbound: '10', on_hold: '0' },
+      { stock_key: 'blank:v1:c1:g1:f1:z2:::', kind: 'blank', on_hand: '0', reserved: '3', available: '-3', inbound: '0', on_hold: '0' },
+    ]
+    renderWithAuth(<InventoryPage />, staff())
+    expect(await screen.findByRole('button', { name: 'Stock overview' })).toHaveAttribute('aria-pressed', 'true')
+    const row = (await screen.findByRole('rowheader', { name: 'Sand' })).closest('tr')!
+    const [m, l, total] = within(row).getAllByRole('cell')
+    expect(m).toHaveTextContent('5+10 coming')
+    expect(l).toHaveTextContent('-3')
+    expect(total).toHaveTextContent('5')          // a shortage in L does not cancel the M pieces
+    expect(screen.getByText('Short for orders').closest('div')).toHaveTextContent('3')
   })
 })

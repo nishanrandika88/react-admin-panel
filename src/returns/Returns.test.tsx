@@ -70,6 +70,16 @@ describe('ReturnCard', () => {
     expect(screen.queryByRole('button', { name: 'Record refund' })).not.toBeInTheDocument()
     expect(screen.getByText(/Only an administrator records refunds/)).toBeInTheDocument()
   })
+  it('an admin records the courier charge in minor units; staff only see it', async () => {
+    const { unmount } = card(ret({ status: 'received', received_on: '2026-12-09' }), [line(1, { disposition: 'restock' })])
+    await userEvent.type(screen.getByLabelText(/Courier charge we paid/), '450')
+    await userEvent.click(screen.getByRole('button', { name: 'Save courier charge' }))
+    await waitFor(() => expect(h.rpcs[0]).toEqual({ fn: 'set_return_courier_cost', args: { p_return: 'r1', p_amount_minor: 45000 } }))
+    unmount()
+    card(ret({ status: 'received', courier_cost_minor: 45000 }), [line(1, { disposition: 'restock' })], false)
+    expect(screen.queryByRole('button', { name: 'Save courier charge' })).not.toBeInTheDocument()
+    expect(screen.getByText(/Courier charge we paid: LKR 450.00/)).toBeInTheDocument()
+  })
 })
 
 describe('StartReturn', () => {
