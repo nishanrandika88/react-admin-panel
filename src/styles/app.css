@@ -720,7 +720,7 @@ tbody tr:hover > :first-child::before { transform: scaleY(1); }
 
 /* ---- stock overview: colour x size counts ---- */
 .table-wrap table.stock-grid { display: table; width: 100%; min-width: 100%; }
-.stock-overview dd { margin: 0; }
+.stock-overview dd, .finance dd { margin: 0; }
 .stock-overview .inline-form .field { flex: 0 0 14rem; }
 .stock-grid th, .stock-grid td { text-align: center; font-variant-numeric: tabular-nums; white-space: nowrap; }
 .stock-grid th:first-child { text-align: left; position: sticky; left: 0; background: var(--color-surface); }

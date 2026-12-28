@@ -410,6 +410,8 @@ function ItemCard({ index, canRemoveNow, tables, control, register, setValue, er
   )
 }
 
+const FREE_DELIVERY = 'Free delivery'
+
 export function OrderForm({ mode, defaults, tables, currency, pricing = NO_PRICING, orderMarginPercent = 0, today, onSubmit, onCancel, itemsLocked = false, legacy = false, courierSaved, extrasSaved, stock, recognizeCustomers = false }: Props) {
   const editing = mode === 'edit'
   const schema = useMemo(() => makeOrderSchema({ minorDigits: currency.digits, tables, today, editing, legacy, courierSaved, extrasSaved, pricing, orderMarginPercent }), [currency.digits, tables, today, editing, legacy, courierSaved, extrasSaved, pricing, orderMarginPercent])
@@ -538,6 +540,11 @@ export function OrderForm({ mode, defaults, tables, currency, pricing = NO_PRICI
                 {pick(tables, 'courier_categories', w.courier_category_id ?? '').map((r) => <option key={r.id} value={r.id}>{name(r)}</option>)}
               </Select>
               <Field label="Parcel weight (kg)" inputMode="decimal" autoComplete="off" placeholder="1.5" error={errors.weight_kg?.message} {...register('weight_kg')} />
+              <label className="check span-all">
+                <input type="checkbox" checked={(w.courier_override ?? '').trim() === '0' && w.courier_reason === FREE_DELIVERY}
+                  onChange={(e) => { setValue('courier_override', e.target.checked ? '0' : '', { shouldDirty: true }); setValue('courier_reason', e.target.checked ? FREE_DELIVERY : '', { shouldDirty: true }) }} />
+                {' '}Free delivery (we pay the courier)
+              </label>
               <Field label={`Manual courier charge (${currency.code}, optional)`} inputMode="decimal" autoComplete="off" placeholder="Blank = use the rate" error={errors.courier_override?.message} {...register('courier_override')} />
               {(w.courier_override ?? '').trim() !== '' && <Field label="Reason for the manual courier charge" autoComplete="off" error={errors.courier_reason?.message} {...register('courier_reason')} />}
             </div>

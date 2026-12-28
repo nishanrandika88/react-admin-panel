@@ -74,3 +74,24 @@ export function buildOverview(availability: Availability[], alerts: Map<string, 
     },
   }
 }
+
+export interface ReadyPiece { key: string; print: string; type: string; color: string; hex: string | null; size: string; available: number; reserved: number }
+
+/** Printed pieces kept from returns (finished:type:colour:gsm:fabric:size:artwork.printSize.place,...) that are on the shelf. */
+export function readyPieces(availability: Availability[], t: Tables, f: Omit<Filter, 'everything'>, designName: (id: string) => string): ReadyPiece[] {
+  const find = (table: string, id: string) => t[table]?.find((r) => r.id === id)
+  const sizeOrder = (id: string) => Number(find('sizes', id)?.sort_order ?? 0)
+  return availability.filter((a) => a.kind === 'finished' && a.on_hand > 0).map((a) => {
+    const [, variant = '', color = '', gsm = '', fabric = '', size = '', prints = ''] = a.stock_key.split(':')
+    const print = prints.split(',').filter(Boolean).map((p) => {
+      const [design = '', printSize = '', place = ''] = p.split('.')
+      return `${designName(design)} (${String(find('print_sizes', printSize)?.name ?? '?')}, ${String(find('print_locations', place)?.name ?? '?')})`
+    }).join(' + ')
+    return { variant, gsm, fabric, order: sizeOrder(size), piece: { key: a.stock_key, print, type: String(find('product_variants', variant)?.name ?? '?'),
+      color: String(find('colors', color)?.name ?? '?'), hex: (find('colors', color)?.hex as string | null | undefined) ?? null,
+      size: String(find('sizes', size)?.label ?? '?'), available: a.available, reserved: a.reserved } }
+  })
+    .filter((x) => categoryOfLine(t, x.variant) === f.category && (!f.gsm || x.gsm === f.gsm) && (!f.fabric || x.fabric === f.fabric))
+    .sort((a, b) => a.piece.print.localeCompare(b.piece.print) || a.order - b.order || a.piece.color.localeCompare(b.piece.color))
+    .map((x) => x.piece)
+}

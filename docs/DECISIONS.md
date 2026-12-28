@@ -595,8 +595,16 @@ Migration `20261221000400_order_contact_numbers.sql`.
 
 ## Stock overview for buying (no migration)
 
-Inventory opens on a colour × size grid of blank garments, per category and type, built from `stock_availability`. A cell is what can still be sold (on hand minus reserved), with anything already on a purchase order shown as "coming". Totals add only positive cells, so a shortage in one size never hides stock in another; shortages are counted separately. Links from the dashboard (`?kind=` or `?low=1`) still open Stock levels.
+Inventory opens on a colour × size grid of blank garments, per category and type, built from `stock_availability`. A cell is what can still be sold (on hand minus reserved), with anything already on a purchase order shown as "coming". Totals add only positive cells, so a shortage in one size never hides stock in another; shortages are counted separately. Links from the dashboard (`?kind=` or `?low=1`) still open Stock levels. Ready-made pieces (printed shirts kept from returns) are listed under the grid with their print, and are never added to the blank counts.
 
 ## Courier charge on returns (migration 20261228000100)
 
 Each return holds one amount: what the shop paid the courier for that parcel. An admin enters it on the return. The dashboard takes it off the estimated profit, dated by the order's date, and still does after the order is cancelled. No payment date or reference is kept. Apply the migration before deploying the screens that read the new column.
+
+## Finance page and who pays the courier (migration 20261228000200)
+
+- Paid delivery: the customer pays the courier charge in the order total; it passes through and is neither sales nor cost.
+- Free delivery: the order's courier charge is 0 ("Free delivery" tick on the order form). An admin records on the order what the shop paid, in `order_courier_paid`.
+- Returned parcel: the shop pays; recorded on the return (`order_returns.courier_cost_minor`).
+
+Finance (admin only) lists every order dated in the period with each amount, so totals can be traced. Profit = sales − refunds − stock cost − courier paid, the same as the dashboard. Other expenses (ads, equipment) are not recorded.

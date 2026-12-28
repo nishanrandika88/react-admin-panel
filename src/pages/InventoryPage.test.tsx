@@ -291,4 +291,15 @@ describe('InventoryPage', () => {
     expect(total).toHaveTextContent('5')          // a shortage in L does not cancel the M pieces
     expect(screen.getByText('Short for orders').closest('div')).toHaveTextContent('3')
   })
+  it('the overview lists ready-made pieces apart from blank stock, with their print', async () => {
+    db.data.print_locations = [{ id: 'l1', name: 'front' }]
+    db.data.stock_availability = [{ stock_key: 'finished:v1:c1:g1:f1:z1:d1.ps1.l1', kind: 'finished', on_hand: '2', reserved: '0', available: '2', inbound: '0', on_hold: '0' }]
+    renderWithAuth(<InventoryPage />, staff())
+    const row = (await screen.findByRole('rowheader', { name: 'Design One (A4, front)' })).closest('tr')!
+    expect(row).toHaveTextContent('Type X')
+    expect(row).toHaveTextContent('Sand')
+    expect(row.querySelector('td[data-label="Available"]')).toHaveTextContent('2')
+    expect(screen.getByText('Ready-made to sell').closest('div')).toHaveTextContent('2')
+    expect(screen.getByText('Available now').closest('div')).toHaveTextContent('0')
+  })
 })

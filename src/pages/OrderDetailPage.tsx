@@ -9,6 +9,7 @@ import { formatMinor } from '../lib/money'
 import { useDisplayPrefs } from '../settings/api'
 import { specText } from '../reference/specs'
 import { todayIn, useOrder, useOrderAction, useOrderHistory, useShopSettings, type OrderPatch } from '../orders/api'
+import { FreeDeliveryCost } from '../finance/FreeDeliveryCost'
 import { TracksPanel } from '../orders/TracksPanel'
 import { useReturns } from '../returns/api'
 import { ReturnCard } from '../returns/ReturnCard'
@@ -98,6 +99,8 @@ export function OrderDetailPage() {
       </Panel>
 
       <TracksPanel o={o} isAdmin={isAdmin} day={day} setError={setError} />
+
+      {isAdmin && o.courier_charge_minor === 0 && <FreeDeliveryCost orderId={o.id} currency={o.currency_code} digits={o.currency_minor_digits} />}
 
       {(o.status === 'dispatched' || o.status === 'completed' || returnsOf.length > 0) && (
         <Panel id="returns" title="Returns and refunds" summary={returnsOf.length ? `${returnsOf.length} return${returnsOf.length === 1 ? '' : 's'}` : 'None'}>

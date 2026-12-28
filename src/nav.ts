@@ -7,12 +7,13 @@ export interface NavItem {
   /** Sidebar section heading. */
   group: 'Overview' | 'Products' | 'Purchasing' | 'Stock' | 'Orders' | 'Settings'
   /** Key into the icon map in AppShell. */
-  icon: 'dashboard' | 'products' | 'artworks' | 'customers' | 'orders' | 'inventory' | 'purchasing' | 'cod' | 'returns' | 'reference' | 'users' | 'settings'
+  icon: 'dashboard' | 'products' | 'artworks' | 'customers' | 'orders' | 'inventory' | 'purchasing' | 'cod' | 'returns' | 'reference' | 'users' | 'settings' | 'finance'
 }
 
 /** Order here is the order in the sidebar; groups appear in order of first use. */
 export const NAV_ITEMS: NavItem[] = [
   { to: '/', label: 'Dashboard', phase: 5, group: 'Overview', icon: 'dashboard' },
+  { to: '/finance', label: 'Finance', phase: 5, adminOnly: true, group: 'Overview', icon: 'finance' },
   { to: '/catalog', label: 'Products', phase: 3, group: 'Products', icon: 'products' },
   { to: '/products', label: 'Artworks', phase: 1, group: 'Products', icon: 'artworks' },
   { to: '/purchasing', label: 'Purchasing', phase: 3, group: 'Purchasing', icon: 'purchasing' },

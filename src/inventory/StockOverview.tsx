@@ -2,10 +2,10 @@ import { useState } from 'react'
 import { InfoTip } from '../components/InfoTip'
 import { EmptyState, ErrorState, LoadingState } from '../components/StateViews'
 import { TableCard } from '../components/TableCard'
-import { useAvailability } from '../products/api'
+import { useAvailability, useCatalog } from '../products/api'
 import type { Row } from '../reference/api'
 import { needsSpec, noneId, type Spec } from '../reference/specs'
-import { blankLines, buildOverview, categoryOfLine, type Cell, type Grid } from './overview'
+import { blankLines, buildOverview, categoryOfLine, readyPieces, type Cell, type Grid, type ReadyPiece } from './overview'
 
 const tone = (c: Cell) => (c.available < 0 ? 'short' : c.available === 0 ? 'none' : c.low ? 'low' : 'ok')
 
@@ -17,7 +17,7 @@ function GridCard({ grid, sizes }: { grid: Grid; sizes: { id: string; label: str
         <thead><tr><th scope="col">Colour</th>{sizes.map((s) => <th key={s.id} scope="col">{s.label}</th>)}<th scope="col">Total</th></tr></thead>
         <tbody>{grid.rows.map((r) => (
           <tr key={r.id}>
-            <th scope="row"><span className="stock-grid__dot" style={{ background: r.hex ?? r.name.replace(/\s+/g, '').toLowerCase() }} aria-hidden="true" />{r.name}</th>
+            <th scope="row">{dot(r.hex, r.name)}{r.name}</th>
             {r.cells.map((c, i) => (
               <td key={sizes[i]!.id} className={`stock-grid__cell stock-grid__cell--${tone(c)}`}
                 title={`${r.name} ${sizes[i]!.label}: ${c.available} available, ${c.reserved} reserved for orders, ${c.inbound} on the way`}>
@@ -34,9 +34,31 @@ function GridCard({ grid, sizes }: { grid: Grid; sizes: { id: string; label: str
   )
 }
 
+const dot = (hex: string | null, name: string) => <span className="stock-grid__dot" style={{ background: hex ?? name.replace(/\s+/g, '').toLowerCase() }} aria-hidden="true" />
+
+function ReadyCard({ pieces }: { pieces: ReadyPiece[] }) {
+  return (
+    <TableCard title="Ready-made pieces" subtitle="Printed shirts kept from returns. Sell these first: tick “Use a ready-made piece” on a matching order.">
+      <table className="cards-on-phone">
+        <caption className="sr-only">Ready-made printed pieces in stock</caption>
+        <thead><tr><th scope="col">Print</th><th scope="col">Type</th><th scope="col">Colour</th><th scope="col">Size</th><th scope="col" className="num">Available</th></tr></thead>
+        <tbody>{pieces.map((p) => (
+          <tr key={p.key}>
+            <th scope="row" data-label="Print">{p.print}</th>
+            <td data-label="Type">{p.type}</td>
+            <td data-label="Colour">{dot(p.hex, p.color)}{p.color}</td>
+            <td data-label="Size">{p.size}</td>
+            <td data-label="Available" className="num"><strong>{p.available}</strong>{p.reserved > 0 && <span className="muted"> · {p.reserved} reserved</span>}</td>
+          </tr>))}</tbody>
+      </table>
+    </TableCard>
+  )
+}
+
 /** "What do we have?" before buying: blank garments of one category as colour × size counts. */
 export function StockOverview({ tables, alerts }: { tables: Record<string, Row[]>; alerts: Map<string, number> }) {
   const q = useAvailability()
+  const catalog = useCatalog()
   const [picked, setPicked] = useState('')
   const [gsm, setGsm] = useState('')
   const [fabric, setFabric] = useState('')
@@ -52,6 +74,7 @@ export function StockOverview({ tables, alerts }: { tables: Record<string, Row[]
   const category = picked || [...categories].sort((a, b) => count(b.id) - count(a.id))[0]?.id || ''
   const view = buildOverview(q.data, alerts, tables, { category, gsm, fabric, everything })
 
+  const ready = readyPieces(q.data, tables, { category, gsm, fabric }, (id) => catalog.data?.designs.find((d) => d.id === id)?.name ?? '?')
   // A GSM or fabric filter appears only when this category really has more than one to choose between.
   const options = (table: Spec, key: 'gsm' | 'fabric') => {
     if (!needsSpec(tables, table, category)) return []
@@ -64,6 +87,7 @@ export function StockOverview({ tables, alerts }: { tables: Record<string, Row[]
     ['Available now', view.totals.available, ''],
     ['Reserved for orders', view.totals.reserved, ''],
     ['On the way', view.totals.inbound, ''],
+    ['Ready-made to sell', ready.reduce((n, p) => n + Math.max(0, p.available), 0), ''],
     ['Short for orders', view.totals.short, view.totals.short ? ' stat--danger' : ''],
   ]
 
@@ -82,9 +106,9 @@ export function StockOverview({ tables, alerts }: { tables: Record<string, Row[]
               <select id="ov-fabric" value={fabric} onChange={(e) => setFabric(e.target.value)}><option value="">All</option>{fabrics.map((r) => <option key={r.id} value={r.id}>{String(r.name)}</option>)}</select></div>}
             <label className="check"><input type="checkbox" checked={everything} onChange={(e) => setEverything(e.target.checked)} /> Show colours, sizes and types never stocked</label>
           </div>
+          <dl className="stat-strip">{stats.map(([label, n, cls]) => <div key={label} className={`stat${cls}`}><dt className="stat__label">{label}</dt><dd className="stat__value">{n}</dd></div>)}</dl>
           {view.grids.length === 0 || view.sizes.length === 0 ? <EmptyState title="Nothing stocked here yet">Receive stock for this category, or tick the box above to see every colour and size.</EmptyState> : (
             <>
-              <dl className="stat-strip">{stats.map(([label, n, cls]) => <div key={label} className={`stat${cls}`}><dt className="stat__label">{label}</dt><dd className="stat__value">{n}</dd></div>)}</dl>
               <p className="stock-legend muted" aria-label="Cell colours">
                 <span className="stock-grid__cell--ok">In stock</span><span className="stock-grid__cell--low">At or below alert</span><span className="stock-grid__cell--none">None left</span><span className="stock-grid__cell--short">Orders waiting</span>
               </p>
@@ -92,6 +116,7 @@ export function StockOverview({ tables, alerts }: { tables: Record<string, Row[]
               {view.grids.map((g) => <GridCard key={g.id} grid={g} sizes={view.sizes} />)}
             </>
           )}
+          {ready.length > 0 && <ReadyCard pieces={ready} />}
         </>
       )}
     </section>

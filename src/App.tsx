@@ -3,6 +3,7 @@ import { RequireAdmin, RequireAuth } from './auth/guards'
 import { AppShell } from './components/AppShell'
 import { BrandingHead } from './settings/BrandingHead'
 import { NAV_ITEMS } from './nav'
+import { FinancePage } from './pages/FinancePage'
 import { ComingSoon } from './pages/ComingSoon'
 import { CustomersPage } from './pages/CustomersPage'
 import { ReturnsPage } from './pages/ReturnsPage'
@@ -24,7 +25,7 @@ import { ReferenceDataPage } from './pages/ReferenceDataPage'
 import { ResetPasswordPage } from './pages/ResetPasswordPage'
 import { UsersPage } from './pages/UsersPage'
 
-const REAL_PAGES = new Set(['/', '/settings', '/users', '/orders', '/reference', '/inventory', '/products', '/catalog', '/customers', '/purchasing', '/cod', '/returns', '/import'])
+const REAL_PAGES = new Set(['/', '/settings', '/users', '/orders', '/reference', '/inventory', '/products', '/catalog', '/customers', '/purchasing', '/cod', '/returns', '/import', '/finance'])
 
 export function App() {
   return (
@@ -53,6 +54,7 @@ export function App() {
           <Route path="/inventory" element={<InventoryPage />} />
           <Route path="/reference" element={<ReferenceDataPage />} />
           <Route element={<RequireAdmin />}>
+            <Route path="/finance" element={<FinancePage />} />
             <Route path="/import" element={<ImportPage />} />
             <Route path="/users" element={<UsersPage />} />
             <Route path="/settings" element={<SettingsPage />} />

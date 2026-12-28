@@ -49,7 +49,7 @@ function Headline({ report, money, admin }: { report: Report; money: (n: number)
       {admin && p.profit_minor !== null && q.profit_minor !== null && (
         <Kpi icon={CircleDollarSign} label="Estimated profit" value={money(p.profit_minor)} tone="success">
           <Change cur={p.profit_minor} prev={q.profit_minor} />
-          {(p.return_courier_minor ?? 0) > 0 && <span className="kpi__note muted">After {money(p.return_courier_minor!)} courier charge on returns</span>}
+          {(p.return_courier_minor ?? 0) > 0 && <span className="kpi__note muted">After {money(p.return_courier_minor!)} courier charges we paid</span>}
           {(p.uncosted_units ?? 0) > 0 && <span className="kpi__note muted">{p.uncosted_units} units had no cost recorded</span>}
         </Kpi>
       )}
@@ -131,7 +131,7 @@ function Sales() {
   return (
     <section aria-labelledby="sales-title" className="stack">
       <div className="page-head">
-        <h2 id="sales-title">Sales <InfoTip label="About these figures">Orders count in the month of their order date; cancelled orders are left out. Sales = order total without the courier charge, minus refunds. {admin ? 'Estimated profit = sales minus what the stock used cost (the average price you paid on receipts) and the courier charges you paid on returns. Stock received without a cost counts as free, so it is listed.' : ''}</InfoTip></h2>
+        <h2 id="sales-title">Sales <InfoTip label="About these figures">Orders count in the month of their order date; cancelled orders are left out. Sales = order total without the courier charge, minus refunds. {admin ? 'Estimated profit = sales minus what the stock used cost (the average price you paid on receipts) and the courier charges you paid (free deliveries and returns). Stock received without a cost counts as free, so it is listed.' : ''}</InfoTip></h2>
         <nav aria-label="Period"><ul className="tabs tabs--flush">
           {PRESETS.map((p) => <li key={p.id}><button type="button" className="btn" aria-pressed={preset === p.id} onClick={() => setPreset(p.id)}>{p.label}</button></li>)}
         </ul></nav>

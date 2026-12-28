@@ -61,6 +61,24 @@ describe('dashboard_report', () => {
       [R.product, R.variant, R.white, R.gsm190, R.cotton, R.S])
     await db.query("insert into public.transfer_movements (design_id, print_size_id, movement_type, quantity, unit_cost_minor, moved_on) values ($1,$2,'receipt',10,20000,current_date)", [R.design, R.a4])
   })
+  it('finance: a free delivery is our cost, a paid one only passes through, and the figures agree with the dashboard', async () => {
+    const paid = await save(staff, orderJson(), [itemJson()])
+    const free = await save(staff, orderJson({ courier_override_minor: 0, courier_reason: 'Free delivery' }), [itemJson({ size_id: R.M })])
+    await expect(as(staff, 'select public.set_order_courier_paid($1,40000)', [free])).rejects.toThrow(/administrator/)
+    await expect(as(admin, 'select public.set_order_courier_paid($1,40000)', [paid])).rejects.toThrow(/customer pays/)
+    await expect(as(staff, 'select public.finance_report($1::date,$2::date)', [monthStart(), today()])).rejects.toThrow(/administrator/)
+    await as(admin, 'select public.set_order_courier_paid($1,40000)', [free])
+    const f = (await as<{ r: Row }>(admin, 'select public.finance_report($1::date,$2::date) as r', [monthStart(), today()])).rows[0]!.r
+    const by = Object.fromEntries((f.orders as Row[]).map((o) => [o.id, o]))
+    expect(by[free]).toMatchObject({ courier_charged_minor: 0, free_courier_minor: 40000, stock_cost_minor: 20000, uncosted_units: 1 })
+    expect(by[paid]!.courier_charged_minor).toBeGreaterThan(0)
+    expect(by[paid]).toMatchObject({ free_courier_minor: 0, stock_cost_minor: 100000 })
+    expect(f.stock_bought_minor).toBe(10 * 80000 + 10 * 20000)
+    const profit = (f.orders as Row[]).reduce((n, o) => n + o.billed_minor - o.courier_charged_minor - o.stock_cost_minor - o.free_courier_minor - o.return_courier_minor - o.refunded_minor, 0)
+    expect((await report(admin, monthStart(), today())).period.profit_minor).toBe(profit)
+    await as(admin, 'select public.set_order_courier_paid($1,0)', [free])
+    expect((await report(admin, monthStart(), today())).period.return_courier_minor).toBe(0)
+  })
 
   it('takes the courier charge paid on a return off the profit, even after the order is cancelled; only an admin records it', async () => {
     const id = await save(staff, orderJson({ payment_type: 'cod' }), [itemJson()])
