@@ -51,11 +51,9 @@ What was decided and why is in [DECISIONS.md](DECISIONS.md).
 
 - [ ] **Take your own backup** (do not rely on the plan's automatic one). From the project folder, with the project linked (`supabase link --project-ref <ref>`):
   ```bash
-  mkdir -p ~/store-backups
-  supabase db dump --linked -f ~/store-backups/backup-schema-$(date +%F).sql
-  supabase db dump --linked --data-only -f ~/store-backups/backup-data-$(date +%F).sql
+  bash scripts/backup.sh
   ```
-  The folder is outside the repository on purpose. Keep both files private: they contain customer data. Never copy them into the project or commit them.
+  Copy the encrypted file off this computer. Restore steps are in [BACKUP.md](BACKUP.md).
 - [ ] Check Database -> Backups in the Supabase dashboard so you know what the plan keeps and for how long.
 - [ ] Pick a quiet time and tell staff the app may be briefly unavailable and what changes (see above).
 - [ ] `main` is pushed and its CI run is green.

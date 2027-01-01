@@ -108,14 +108,11 @@ Run through this on the live site (production URL) with a real admin and a real 
 - [ ] Phone (about 390 px): the menu opens as a drawer, tables become card lists, forms keep what you typed after an error.
 
 ## Backup and rollback
-**Backups.** Hosted Supabase backups depend on your plan; check Database → Backups for what your plan includes and how long it is kept. Do not rely on it alone: before any migration on live data, take your own dump and keep it somewhere private (it contains customer names, addresses and phone numbers).
-Write the files to a folder **outside this repository**, so they can never be committed:
+**Backups.** The Free plan has no downloadable backups. Take your own weekly and before every migration:
 ```bash
-mkdir -p ~/store-backups
-supabase db dump --linked -f ~/store-backups/backup-schema-$(date +%F).sql
-supabase db dump --linked --data-only -f ~/store-backups/backup-data-$(date +%F).sql
+bash scripts/backup.sh
 ```
-Database backups do **not** include Storage files (the logo); keep the original logo file.
+It saves the database, login accounts, picture access rules and pictures as one encrypted file outside this repository. How to restore, and what is not included, is in [docs/BACKUP.md](docs/BACKUP.md).
 
 **Rollback.** Migrations only go forward.
 - *App only:* in Vercel, promote the previous deployment (instant). Safe as long as the database change was additive.
