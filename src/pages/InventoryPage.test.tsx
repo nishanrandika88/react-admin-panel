@@ -161,6 +161,28 @@ describe('InventoryPage', () => {
     expect(screen.getByLabelText('Quantity received')).toHaveValue('')
   })
 
+  it('receiving several items: they are queued, can be removed, and are saved in one insert', async () => {
+    renderWithAuth(<InventoryPage />, staff(), '/inventory?kind=packing')
+    await screen.findByRole('rowheader', { name: 'Bag' })
+    await tab('Receive stock')
+    const add = async (item: string, qty: string) => {
+      await userEvent.selectOptions(screen.getByLabelText('Packing item'), item)
+      await userEvent.type(screen.getByLabelText('Quantity received'), qty)
+      await userEvent.click(screen.getByRole('button', { name: 'Add to list' }))
+    }
+    await add('k1', '100')
+    await add('k2', '20')
+    await add('k3', '3')
+    await userEvent.click(screen.getByRole('button', { name: 'Remove Cap' }))
+    expect(db.writes).toHaveLength(0)
+    await userEvent.selectOptions(screen.getByLabelText('Supplier (optional)'), 's1')
+    await userEvent.click(screen.getByRole('button', { name: 'Record receipt' }))
+    await waitFor(() => expect(db.writes).toHaveLength(1))
+    expect(db.writes[0]).toMatchObject({ table: 'stock_movements', values: [{ packing_item_id: 'k1', quantity: 100, supplier_id: 's1' }, { packing_item_id: 'k2', quantity: 20, supplier_id: 's1' }] })
+    expect(await screen.findByRole('status')).toHaveTextContent('Received 2 items: 100 × Bag, 20 × Tag.')
+    expect(screen.queryByRole('button', { name: /^Remove / })).not.toBeInTheDocument()
+  })
+
   it('a server rejection keeps what was typed', async () => {
     db.writeError = { hint: 'user', message: 'The packing item "Bag" is deactivated.' }
     renderWithAuth(<InventoryPage />, staff(), '/inventory?kind=packing')

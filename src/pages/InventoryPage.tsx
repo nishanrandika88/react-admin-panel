@@ -2,7 +2,7 @@ import { useMemo, useState, type FormEvent } from 'react'
 import { useSearchParams } from 'react-router-dom'
 import { useIsAdmin } from '../catalog/api'
 import { EmptyState, ErrorState, LoadingState } from '../components/StateViews'
-import { useStock, useStockMutation } from '../inventory/api'
+import { useReceiveStock, useStock, useStockMutation } from '../inventory/api'
 import { AvailabilityPanel, describeAvailability } from '../inventory/AvailabilityPanel'
 import { useCatalog, useTransferMovement, type Availability } from '../products/api'
 import { StockItemPicker } from '../inventory/StockItemPicker'
@@ -20,8 +20,14 @@ import { Paged } from '../components/usePaged'
 type Tab = 'overview' | 'levels' | 'availability' | 'receive' | 'adjust' | 'history'
 const TAB_LABEL: Record<Tab, string> = { overview: 'Stock overview', levels: 'Stock levels', availability: 'Availability', receive: 'Receive stock', adjust: 'Adjust stock', history: 'History' }
 
+/** One item of a delivery that has been queued but not saved yet. */
+interface Line { id: string; prints: boolean; kind: Kind; label: string; qty: number; unit: number | null; columns: Record<string, unknown> }
+const supplierFlag = (prints: boolean, kind: Kind) => prints ? 'supplies_prints' : kind === 'blank' ? 'supplies_products' : 'supplies_packing'
+
 function MoveForm({ type, data, today, initial, startWithPrints = false, initialPrint }: { type: 'receipt' | 'adjustment'; data: RefData; today: string; initial: StockKey; startWithPrints?: boolean; initialPrint?: { design: string; size: string } }) {
   const m = useStockMutation()
+  const receive = useReceiveStock()
+  const [lines, setLines] = useState<Line[]>([])
   const [key, setKey] = useState<StockKey>(initial)
   const [qty, setQty] = useState('')
   const [cost, setCost] = useState('')
@@ -42,15 +48,15 @@ function MoveForm({ type, data, today, initial, startWithPrints = false, initial
   const printSizes = (t.print_sizes ?? []).filter((x) => !x.archived_at)
   const digits = data.settings.currency_minor_digits
   const suppliers = useMemo(() => {
-    const flag = prints ? 'supplies_prints' : key.kind === 'blank' ? 'supplies_products' : 'supplies_packing'
+    const flags = [supplierFlag(prints, key.kind), ...lines.map((l) => supplierFlag(l.prints, l.kind))]
     const all = (t.suppliers ?? []).filter((s) => !s.archived_at || s.id === supplier)
-    const fit = all.filter((s) => s[flag] === true || s.id === supplier)
+    const fit = all.filter((s) => flags.some((f) => s[f] === true) || s.id === supplier)
     return fit.length ? fit : all           // no supplier is flagged for this kind yet: offer them all
-  }, [t.suppliers, key.kind, prints, supplier])
+  }, [t.suppliers, key.kind, prints, supplier, lines])
 
-  const submit = async (e: FormEvent) => {
-    e.preventDefault(); setDone(null); setServerError(null)
-    const err: Record<string, string> = {}
+  const printName = () => `${String(artwork?.name ?? 'prints')} prints (${String(printSizes.find((x) => x.id === printSize)?.name ?? '')})`
+  /** Checks the item, quantity and cost fields. Returns the queued-line form of them, or null with the errors to show. */
+  const readItem = (err: Record<string, string>): Line | null => {
     if (prints) { if (!design || !printSize) err.item = 'Choose the artwork and the print size.' }
     else if (!keyComplete(key)) err.item = 'Choose every field for the item.'
     const q = /^-?\d{1,7}$/.test(qty.trim()) ? Number(qty) : NaN
@@ -58,28 +64,65 @@ function MoveForm({ type, data, today, initial, startWithPrints = false, initial
     else if (type === 'receipt' && q < 0) err.qty = 'Enter how many arrived (a whole number, 1 or more).'
     let unit: number | null = null
     if (type === 'receipt' && cost.trim() !== '') { unit = parseMoney(cost, digits); if (unit === null) err.cost = 'Enter the cost per unit as 0 or more, e.g. 150.00.' }
+    if (err.item || err.qty || err.cost) return null
+    return { id: crypto.randomUUID(), prints, kind: key.kind, qty: q, unit,
+      label: prints ? printName() : describeKey(key, t),
+      columns: prints ? { design_id: design, print_size_id: printSize } : keyColumns(key, t) }
+  }
+  const rowOf = (l: Line) => ({ ...l.columns, movement_type: type, quantity: l.qty, moved_on: date,
+    supplier_id: type === 'receipt' && supplier ? supplier : null, unit_cost_minor: l.unit,
+    reason: type === 'adjustment' ? reason.trim() : null, note: note.trim() || null })
+
+  const addToList = () => {
+    setDone(null); setServerError(null)
+    const err: Record<string, string> = {}
+    const line = readItem(err)
+    setErrors(err)
+    if (!line) return
+    setLines((x) => [...x, line])
+    setQty(''); setCost('')
+    // keep what the next item is likely to share (type, colour, artwork); clear what usually differs
+    if (prints) setPrintSize('')
+    else setKey(key.kind === 'blank' ? { ...key, size_id: '' } : blankKey(key.kind))
+  }
+
+  const submit = async (e: FormEvent) => {
+    e.preventDefault(); setDone(null); setServerError(null)
+    const err: Record<string, string> = {}
+    // with a list, the fields above count as one more item only when something was filled in for it
+    const useFields = lines.length === 0 || qty.trim() !== '' || cost.trim() !== '' || (prints ? !!(design && printSize) : keyComplete(key))
+    const current = useFields ? readItem(err) : null
     if (type === 'adjustment' && reason.trim() === '') err.reason = 'Enter a reason for the adjustment.'
     if (!/^\d{4}-\d{2}-\d{2}$/.test(date) || date > today) err.date = 'Enter a valid date that is not in the future.'
     setErrors(err)
     if (Object.keys(err).length) return
+    const all = current ? [...lines, current] : lines
+    const saved: Line[] = []
     try {
-      if (prints) {
-        await printMove.mutateAsync({ design_id: design, print_size_id: printSize, movement_type: type, quantity: q, moved_on: date,
-          supplier_id: type === 'receipt' && supplier ? supplier : null, unit_cost_minor: unit,
-          reason: type === 'adjustment' ? reason.trim() : null, note: note.trim() || null })
-        setDone(`${type === 'receipt' ? 'Received' : 'Adjusted'} ${q > 0 && type === 'adjustment' ? '+' : ''}${q} × ${String(artwork?.name ?? 'prints')} prints (${String(printSizes.find((x) => x.id === printSize)?.name ?? '')}).`)
-        setQty(''); setCost(''); setNote(''); setReason('')
-        return
+      if (type === 'receipt') {
+        for (const isPrint of [false, true]) {
+          const part = all.filter((l) => l.prints === isPrint)
+          if (!part.length) continue
+          await receive.mutateAsync({ table: isPrint ? 'transfer_movements' : 'stock_movements', rows: part.map(rowOf) })
+          saved.push(...part)
+        }
+      } else if (current) {
+        if (current.prints) await printMove.mutateAsync({ design_id: design, print_size_id: printSize, ...rowOf(current) })
+        else await m.mutateAsync({ op: 'move', values: rowOf(current) })
+        saved.push(current)
       }
-      await m.mutateAsync({ op: 'move', values: {
-        ...keyColumns(key, t), movement_type: type, quantity: q, moved_on: date,
-        supplier_id: type === 'receipt' && supplier ? supplier : null, unit_cost_minor: unit,
-        reason: type === 'adjustment' ? reason.trim() : null, note: note.trim() || null,
-      } })
-      setDone(`${type === 'receipt' ? 'Received' : 'Adjusted'} ${q > 0 && type === 'adjustment' ? '+' : ''}${q} × ${describeKey(key, t)}.`)
-      setQty(''); setCost(''); setNote(''); setReason('')
-    } catch (x) { setServerError((x as Error).message) }
+      const named = saved.map((l) => `${type === 'adjustment' && l.qty > 0 ? '+' : ''}${l.qty} × ${l.label}`).join(', ')
+      setDone(`${type === 'receipt' ? 'Received' : 'Adjusted'} ${saved.length > 1 ? `${saved.length} items: ` : ''}${named}.`)
+      setLines([]); setQty(''); setCost(''); setNote(''); setReason('')
+    } catch (x) {
+      // garments/packing and prints are two tables: if only the second failed, keep just the unsaved lines
+      if (saved.length) {
+        setLines(all.filter((l) => !saved.includes(l))); setQty(''); setCost('')
+        setServerError(`${saved.length} ${saved.length === 1 ? 'item was' : 'items were'} saved. The rest were not: ${(x as Error).message}`)
+      } else setServerError((x as Error).message)
+    }
   }
+  const saving = m.isPending || printMove.isPending || receive.isPending
   const f = (id: string, label: string, value: string, set: (v: string) => void, extra: Record<string, string> = {}, hint?: string) => (
     <div className="field">
       <div className="field__label"><label htmlFor={id}>{label}</label>{hint && <InfoTip label="More information">{hint}</InfoTip>}</div>
@@ -121,9 +164,25 @@ function MoveForm({ type, data, today, initial, startWithPrints = false, initial
         {f('date', 'Date', date, setDate, { type: 'date', max: today })}
         {f('note', 'Note (optional)', note, setNote)}
       </div>
+      {type === 'receipt' && <div><button type="button" className="btn" disabled={saving} onClick={addToList}>Add to list</button></div>}
+      {lines.length > 0 && (
+        <TableCard subtitle={`${lines.length} ${lines.length === 1 ? 'item' : 'items'} to record. Supplier, date and note apply to all of them.`}>
+          <table className="cards-on-phone">
+            <caption className="sr-only">Items to record</caption>
+            <thead><tr><th scope="col">Item</th><th scope="col" className="num">Qty</th><th scope="col" className="num">Cost per unit</th><th scope="col"><span className="sr-only">Actions</span></th></tr></thead>
+            <tbody>{lines.map((l) => (
+              <tr key={l.id}>
+                <th scope="row" data-label="Item">{l.label}</th>
+                <td data-label="Qty" className="num">{l.qty}</td>
+                <td data-label="Cost per unit" className="num">{l.unit === null ? '—' : formatMinor(l.unit, data.settings.currency_code, digits)}</td>
+                <td data-label="Actions"><button type="button" className="btn btn--small" disabled={saving} onClick={() => setLines((x) => x.filter((y) => y.id !== l.id))} aria-label={`Remove ${l.label}`}>Remove</button></td>
+              </tr>))}</tbody>
+          </table>
+        </TableCard>
+      )}
       {serverError && <p role="alert" className="form-error">{serverError}</p>}
       {done && <p role="status">{done}</p>}
-      <div><button type="submit" className="btn btn--primary" disabled={m.isPending || printMove.isPending}>{m.isPending || printMove.isPending ? 'Saving…' : type === 'receipt' ? 'Record receipt' : 'Save adjustment'}</button></div>
+      <div><button type="submit" className="btn btn--primary" disabled={saving}>{saving ? 'Saving…' : type === 'receipt' ? 'Record receipt' : 'Save adjustment'}</button></div>
     </form>
   )
 }

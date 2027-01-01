@@ -1,5 +1,6 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { getSupabase } from '../lib/supabase'
+import { AVAILABILITY_KEY } from '../products/api'
 import { explainRefError, REF_KEY, RefError, type Row } from '../reference/api'
 
 export const STOCK_KEY = ['stock'] as const
@@ -62,5 +63,19 @@ export function useStockMutation() {
       if (error) throw new RefError(explainRefError(error))
     },
     onSuccess: () => { void qc.invalidateQueries({ queryKey: STOCK_KEY }); void qc.invalidateQueries({ queryKey: REF_KEY }) },
+  })
+}
+
+/** Records one or more delivery lines in one insert, so the lines of one table are saved all together or not at all. */
+export function useReceiveStock() {
+  const qc = useQueryClient()
+  return useMutation({
+    mutationFn: async ({ table, rows }: { table: 'stock_movements' | 'transfer_movements'; rows: Record<string, unknown>[] }) => {
+      // defaultToNull: false, because garment and packing rows fill different columns
+      const { error } = await getSupabase().from(table).insert(rows.length === 1 ? rows[0]! : rows, { defaultToNull: false })
+      if (error) throw new RefError(explainRefError(error))
+    },
+    // every stock view: levels, availability, transfers and the reference data that depends on them
+    onSuccess: () => { for (const queryKey of [STOCK_KEY, REF_KEY, AVAILABILITY_KEY, ['transfers']]) void qc.invalidateQueries({ queryKey }) },
   })
 }
